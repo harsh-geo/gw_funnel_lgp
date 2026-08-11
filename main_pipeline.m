@@ -1,0 +1,101 @@
+% main_pipeline.m
+% Master orchestrator for the GRACE downscaling and hydro-causal modeling pipeline
+% Target: Lower Ganga Basin (LGB), West Bengal
+% Bounding Box: 21.5°N to 27.5°N, 85.5°E to 89.9°E
+% Target Resolution: 0.0625 degrees (~5km)
+
+clc; clear; close all;
+
+%% 1. Global Parameters & Project Setup
+disp('--- Starting LGB GRACE Downscaling Pipeline ---');
+
+params.bbox = [21.5, 27.5, 85.5, 89.9]; % [lat_min, lat_max, lon_min, lon_max]
+params.target_res = 0.0625;
+params.baseline_period = [2004.0, 2009.999]; % In decimal years
+params.python_cmd = 'C:\Users\harsh\miniconda3\python.exe'; % Path to Python executable
+params.data_dir = fullfile(pwd, 'data');
+params.out_dir = fullfile(pwd, 'outputs');
+
+% Ensure paths are set
+if ~exist(params.data_dir, 'dir')
+    setup_project_directories();
+end
+addpath(genpath('src'));
+
+%% 2. Module 1: Preprocessing & Data Ingestion
+disp('Running Module 1: Preprocessing...');
+% Note: In actual execution, paths to NetCDF files would be provided here.
+grace_raw_file = fullfile(params.data_dir, 'raw', 'grace_corrected_monthly.nc');
+grace_dates_file = fullfile(params.data_dir, 'raw', 'grace_dates.mat');
+gldas_raw_file = fullfile(params.data_dir, 'raw', 'gldas_noah.nc');
+
+% Ingest and regrid GRACE and GLDAS data
+try
+    [grace_grid, gldas_grid] = ingest_and_regrid(grace_raw_file, grace_dates_file, gldas_raw_file, params);
+    disp('Preprocessing completed successfully.');
+catch ME
+    error('Preprocessing failed: %s\nEnsure raw NetCDF files are placed in data/raw/ and correctly named.', ME.message);
+end
+
+%% 2.5. Module 1.5: Missing Data Imputation (EOF)
+disp('Running Module 1.5: Missing Data Imputation...');
+num_eofs = 10; % You can tune this hyperparameter based on variance explained
+grace_grid = impute_grace_gaps_eof(grace_grid, num_eofs);
+
+%% 3. Module 2: Deep Learning Downscaling
+disp('Running Module 2: Deep Learning Downscaling...');
+% Get spatial dimensions from preprocessed grid (e.g., [Height, Width, Channels])
+[h, w, ~] = size(grace_grid.twsa);
+inputSize = [h, w, 1]; % Modify if stacking multiple variables as input channels
+
+% Build and train the Convolutional Autoencoder
+dl_model = build_downscaling_model(inputSize);
+[trained_model, downscaled_twsa] = train_downscaling_model(dl_model, grace_grid, gldas_grid);
+
+%% 4. Module 3: Signal Separation & Conversion
+disp('Running Module 3: Vertical Signal Separation...');
+% Default placeholder for Specific Yield (Assumption)
+sy_map = 0.1; 
+gws_grid = isolate_gws(downscaled_twsa, gldas_grid);
+gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);
+
+%% 5. Module 4: Hydrodynamic & Causal Modeling
+disp('Running Module 4: Hydro-Causal Analysis...');
+
+disp('  -> Ensuring Aux data (Precip & Pumping) is available via Python...');
+% Call the Python script to download or generate the data
+cmd = sprintf('"%s" src\\preprocessing\\download_aux_data.py data\\raw', params.python_cmd);
+status = system(cmd);
+if status ~= 0
+    warning('Python script failed. Aux data might not be updated.');
+end
+
+disp('  -> Loading Aux data...');
+% Assuming variable names 'tp' for ERA5 and 'pumping' for PCR-GLOBWB/dummy
+try
+    precip_raw = ncread('data\raw\era5_precip_monthly.nc', 'tp');
+    pump_raw = ncread('data\raw\pumping_monthly.nc', 'pumping');
+    
+    % Resize to match GWL Grid [nx, ny, nt]
+    [nx, ny, nt] = size(gwl_grid);
+    precip_data = imresize3(precip_raw, [nx, ny, nt]);
+    pumping_data = imresize3(pump_raw, [nx, ny, nt]);
+    
+    % Execute Analysis Models
+    [tfn_results] = fit_tfn_model(gwl_grid, precip_data);
+    [causal_links] = liang_causal_flow(gwl_grid, precip_data, pumping_data);
+    [funnel_params] = fit_3d_funnel(gwl_grid);
+catch ME
+    warning('Failed to load or process aux data for Module 4: %s', ME.message);
+    tfn_results = []; causal_links = []; funnel_params = [];
+end
+
+%% 6. Module 5: Visualization & Output Generation
+disp('Running Module 5: Visualization & Output Generation...');
+try
+    generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params);
+catch ME
+    warning('Failed to generate visualizations: %s', ME.message);
+end
+
+disp('--- Pipeline Execution Finished ---');

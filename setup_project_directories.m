@@ -1,0 +1,33 @@
+% setup_project_directories.m
+% Creates the directory structure for the GRACE downscaling project
+
+disp('Setting up project directories...');
+
+dirs = {
+    'data/raw', ...
+    'data/processed', ...
+    'data/in_situ', ...
+    'src/preprocessing', ...
+    'src/models', ...
+    'src/separation', ...
+    'src/analysis', ...
+    'src/visualization', ...
+    'outputs', ...
+    'outputs/figures', ...
+    'outputs/tables'
+};
+
+for i = 1:length(dirs)
+    if ~exist(dirs{i}, 'dir')
+        mkdir(dirs{i});
+        fprintf('Created directory: %s\n', dirs{i});
+    else
+        fprintf('Directory already exists: %s\n', dirs{i});
+    end
+end
+
+% Add src folders to MATLAB path
+addpath(genpath('src'));
+savepath;
+
+disp('Setup complete.');
