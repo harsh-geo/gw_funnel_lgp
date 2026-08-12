@@ -84,7 +84,7 @@ try
     % Execute Analysis Models
     [tfn_results] = fit_tfn_model(gwl_grid, precip_data);
     [causal_links] = liang_causal_flow(gwl_grid, precip_data, pumping_data);
-    [funnel_params] = fit_3d_funnel(gwl_grid);
+    [funnel_params] = fit_3d_funnel(gwl_grid, params);
 catch ME
     warning('Failed to load or process aux data for Module 4: %s', ME.message);
     tfn_results = []; causal_links = []; funnel_params = [];
