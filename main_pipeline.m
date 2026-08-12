@@ -42,11 +42,47 @@ disp('Running Module 1.5: Missing Data Imputation...');
 num_eofs = 10; % You can tune this hyperparameter based on variance explained
 grace_grid = impute_grace_gaps_eof(grace_grid, num_eofs);
 
+%% 2.75 Module 1.75: Load Auxiliary Features for Downscaling (MODIS NDVI)
+disp('Running Module 1.75: Loading Auxiliary Features...');
+modis_raw_file = fullfile(params.data_dir, 'raw', 'modis_ndvi.nc');
+if exist(modis_raw_file, 'file')
+    disp('  -> Found MODIS NDVI data. Loading and regridding...');
+    try
+        % Read NDVI data - handles both CDO mergetime format and GDAL multi-band format
+        info = ncinfo(modis_raw_file);
+        var_name = info.Variables(end).Name; % Typically the last variable contains the data
+        ndvi_raw = ncread(modis_raw_file, var_name);
+        
+        % Resize to match GRACE Grid [nx, ny, nt]
+        [nx, ny, nt] = size(grace_grid.twsa);
+        ndvi_data = imresize3(ndvi_raw, [nx, ny, nt]);
+        
+        % Apply MODIS scale factor (0.0001) if not already applied
+        if max(ndvi_data(:)) > 1.0
+            ndvi_data = double(ndvi_data) * 0.0001;
+        end
+    catch ME
+        warning('Failed to load MODIS NDVI: %s', ME.message);
+        ndvi_data = [];
+    end
+else
+    disp('  -> MODIS NDVI data not found. To include it, run download_modis.py and process_modis.sh');
+    ndvi_data = [];
+end
+
 %% 3. Module 2: Deep Learning Downscaling
 disp('Running Module 2: Deep Learning Downscaling...');
 % Get spatial dimensions from preprocessed grid (e.g., [Height, Width, Channels])
 [h, w, ~] = size(grace_grid.twsa);
-inputSize = [h, w, 1]; % Modify if stacking multiple variables as input channels
+
+% Determine number of input channels based on available data
+if ~isempty(ndvi_data)
+    inputSize = [h, w, 2]; % e.g., [GLDAS Total Water, MODIS NDVI]
+    disp('  -> Using Multi-Channel Features (GLDAS + NDVI) for downscaling.');
+else
+    inputSize = [h, w, 1]; % Modify if stacking multiple variables as input channels
+    disp('  -> Using Single-Channel Feature (GLDAS) for downscaling.');
+end
 
 % Build and train the Convolutional Autoencoder
 dl_model = build_downscaling_model(inputSize);

@@ -101,6 +101,8 @@ GW_Funnel/code/
 ├── setup_project_directories.m   # Initializes data/ and outputs/ directories
 ├── download_gldas.py             # Downloader script for GLDAS NC files
 ├── process_gldas.sh              # Shell script for GLDAS preprocessing
+├── download_modis.py             # Downloader script for MODIS NDVI HDF files
+├── process_modis.sh              # Shell script for MODIS NDVI GDAL preprocessing
 ├── data/                         # Input raw NetCDF files & processed arrays
 │   ├── raw/
 │   └── processed/
