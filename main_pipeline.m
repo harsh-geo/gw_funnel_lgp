@@ -94,6 +94,24 @@ else
     elev_data = []; slope_data = [];
 end
 
+%% 2.95 Module 1.95: Load Auxiliary Features (ERA5 Precipitation)
+disp('Running Module 1.95: Fetching & Loading ERA5 Precipitation...');
+% Call the Python script to download or generate the data
+cmd = sprintf('"%s" src\\preprocessing\\download_aux_data.py data\\raw', params.python_cmd);
+status = system(cmd);
+if status ~= 0
+    warning('Python script failed. Aux data might not be updated.');
+end
+
+try
+    precip_raw = ncread('data\raw\era5_precip_monthly.nc', 'tp');
+    [nx, ny, nt] = size(grace_grid.twsa);
+    precip_data = imresize3(precip_raw, [nx, ny, nt]);
+catch ME
+    warning('Failed to load ERA5 Precipitation: %s', ME.message);
+    precip_data = [];
+end
+
 %% 3. Module 2: Deep Learning Downscaling
 disp('Running Module 2: Deep Learning Downscaling...');
 % Get spatial dimensions from preprocessed grid (e.g., [Height, Width, Channels])
@@ -112,12 +130,17 @@ if ~isempty(elev_data) && ~isempty(slope_data)
     feature_names = [feature_names, ' + SRTM(Elev,Slope)'];
 end
 
+if ~isempty(precip_data)
+    num_channels = num_channels + 1;
+    feature_names = [feature_names, ' + ERA5'];
+end
+
 inputSize = [h, w, num_channels];
 fprintf('  -> Using %d-Channel Features (%s) for downscaling.\n', num_channels, feature_names);
 
 % Build and train the Convolutional Autoencoder
 dl_model = build_downscaling_model(inputSize);
-[trained_model, downscaled_twsa] = train_downscaling_model(dl_model, grace_grid, gldas_grid);
+[trained_model, downscaled_twsa] = train_downscaling_model(dl_model, grace_grid, gldas_grid, ndvi_data, elev_data, slope_data, precip_data);
 
 %% 4. Module 3: Signal Separation & Conversion
 disp('Running Module 3: Vertical Signal Separation...');
@@ -129,23 +152,12 @@ gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);
 %% 5. Module 4: Hydrodynamic & Causal Modeling
 disp('Running Module 4: Hydro-Causal Analysis...');
 
-disp('  -> Ensuring Aux data (Precip & Pumping) is available via Python...');
-% Call the Python script to download or generate the data
-cmd = sprintf('"%s" src\\preprocessing\\download_aux_data.py data\\raw', params.python_cmd);
-status = system(cmd);
-if status ~= 0
-    warning('Python script failed. Aux data might not be updated.');
-end
-
-disp('  -> Loading Aux data...');
-% Assuming variable names 'tp' for ERA5 and 'pumping' for PCR-GLOBWB/dummy
+disp('  -> Loading Pumping data for Causal Modeling...');
 try
-    precip_raw = ncread('data\raw\era5_precip_monthly.nc', 'tp');
     pump_raw = ncread('data\raw\pumping_monthly.nc', 'pumping');
     
     % Resize to match GWL Grid [nx, ny, nt]
     [nx, ny, nt] = size(gwl_grid);
-    precip_data = imresize3(precip_raw, [nx, ny, nt]);
     pumping_data = imresize3(pump_raw, [nx, ny, nt]);
     
     % Execute Analysis Models

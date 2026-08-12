@@ -1,10 +1,14 @@
-function [trained_dlnet, downscaled_twsa] = train_downscaling_model(dlnet, grace_grid, gldas_grid)
+function [trained_dlnet, downscaled_twsa] = train_downscaling_model(dlnet, grace_grid, gldas_grid, ndvi_data, elev_data, slope_data, precip_data)
 % TRAIN_DOWNSCALING_MODEL Custom training loop for the CAE downscaling model.
 %
 % Inputs:
 %   dlnet      - Uninitialized dlnetwork object
 %   grace_grid - Struct containing regridded coarse TWSA
 %   gldas_grid - Struct containing regridded high-res GLDAS variables
+%   ndvi_data  - MODIS NDVI array (optional)
+%   elev_data  - SRTM Elevation array (optional)
+%   slope_data - SRTM Slope array (optional)
+%   precip_data- ERA5 Precipitation array (optional)
 %
 % Outputs:
 %   trained_dlnet   - The trained dlnetwork
@@ -18,10 +22,30 @@ disp('  -> Preparing data for training...');
 
 [H, W, num_time_steps] = size(grace_grid.twsa);
 
-% Stack inputs (e.g., Channel 1: GLDAS Total Water)
-% Additional channels (like specific soil moisture layers or DEM) can be added here
-inputs = zeros(H, W, 1, num_time_steps, 'single');
+% Determine number of channels
+num_channels = 1;
+if ~isempty(ndvi_data), num_channels = num_channels + 1; end
+if ~isempty(elev_data) && ~isempty(slope_data), num_channels = num_channels + 2; end
+if ~isempty(precip_data), num_channels = num_channels + 1; end
+
+% Stack inputs (Channel 1: GLDAS Total Water is baseline)
+inputs = zeros(H, W, num_channels, num_time_steps, 'single');
 inputs(:,:,1,:) = single(gldas_grid.total_water);
+
+idx = 2;
+if ~isempty(ndvi_data)
+    inputs(:,:,idx,:) = single(ndvi_data);
+    idx = idx + 1;
+end
+if ~isempty(elev_data) && ~isempty(slope_data)
+    inputs(:,:,idx,:) = single(elev_data);
+    inputs(:,:,idx+1,:) = single(slope_data);
+    idx = idx + 2;
+end
+if ~isempty(precip_data)
+    inputs(:,:,idx,:) = single(precip_data);
+end
+
 inputs(isnan(inputs)) = 0; % FIX: Prevent NaNs from entering the network
 
 % Targets (Coarse GRACE for mass conservation)
