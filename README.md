@@ -103,6 +103,8 @@ GW_Funnel/code/
 ├── process_gldas.sh              # Shell script for GLDAS preprocessing
 ├── download_modis.py             # Downloader script for MODIS NDVI HDF files
 ├── process_modis.sh              # Shell script for MODIS NDVI GDAL preprocessing
+├── download_srtm.py              # Downloader script for SRTM DEM tiles
+├── process_srtm.sh               # Shell script for SRTM mosaicking & slope processing
 ├── data/                         # Input raw NetCDF files & processed arrays
 │   ├── raw/
 │   └── processed/

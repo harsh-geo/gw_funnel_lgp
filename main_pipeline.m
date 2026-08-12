@@ -70,19 +70,50 @@ else
     ndvi_data = [];
 end
 
+%% 2.85 Module 1.85: Load Auxiliary Features for Downscaling (SRTM DEM)
+disp('Running Module 1.85: Loading Static Auxiliary Features (SRTM)...');
+srtm_elev_file = fullfile(params.data_dir, 'raw', 'srtm_elevation.nc');
+srtm_slope_file = fullfile(params.data_dir, 'raw', 'srtm_slope.nc');
+
+if exist(srtm_elev_file, 'file') && exist(srtm_slope_file, 'file')
+    disp('  -> Found SRTM data. Loading static elevation and slope...');
+    try
+        elev_raw = ncread(srtm_elev_file, 'Band1');
+        slope_raw = ncread(srtm_slope_file, 'Band1');
+        
+        [nx, ny, nt] = size(grace_grid.twsa);
+        % SRTM is static, so we replicate it across the time dimension
+        elev_data = repmat(elev_raw, [1, 1, nt]);
+        slope_data = repmat(slope_raw, [1, 1, nt]);
+    catch ME
+        warning('Failed to load SRTM data: %s', ME.message);
+        elev_data = []; slope_data = [];
+    end
+else
+    disp('  -> SRTM data not found. To include it, run download_srtm.py and process_srtm.sh');
+    elev_data = []; slope_data = [];
+end
+
 %% 3. Module 2: Deep Learning Downscaling
 disp('Running Module 2: Deep Learning Downscaling...');
 % Get spatial dimensions from preprocessed grid (e.g., [Height, Width, Channels])
 [h, w, ~] = size(grace_grid.twsa);
 
 % Determine number of input channels based on available data
+num_channels = 1; % GLDAS is the baseline (1 channel)
+feature_names = 'GLDAS';
+
 if ~isempty(ndvi_data)
-    inputSize = [h, w, 2]; % e.g., [GLDAS Total Water, MODIS NDVI]
-    disp('  -> Using Multi-Channel Features (GLDAS + NDVI) for downscaling.');
-else
-    inputSize = [h, w, 1]; % Modify if stacking multiple variables as input channels
-    disp('  -> Using Single-Channel Feature (GLDAS) for downscaling.');
+    num_channels = num_channels + 1;
+    feature_names = [feature_names, ' + NDVI'];
 end
+if ~isempty(elev_data) && ~isempty(slope_data)
+    num_channels = num_channels + 2; % Elevation and Slope
+    feature_names = [feature_names, ' + SRTM(Elev,Slope)'];
+end
+
+inputSize = [h, w, num_channels];
+fprintf('  -> Using %d-Channel Features (%s) for downscaling.\n', num_channels, feature_names);
 
 % Build and train the Convolutional Autoencoder
 dl_model = build_downscaling_model(inputSize);
