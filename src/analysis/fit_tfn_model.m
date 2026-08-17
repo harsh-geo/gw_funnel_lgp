@@ -31,6 +31,7 @@ function [tfn_results] = fit_tfn_model(gwl_grid, precip_data)
     
     % Remove NaNs for regression
     valid_idx = ~isnan(Y) & ~any(isnan(X), 2);
+    beta = [NaN, NaN, NaN];
     
     if sum(valid_idx) > 10
         beta = X(valid_idx, :) \ Y(valid_idx);
@@ -42,6 +43,7 @@ function [tfn_results] = fit_tfn_model(gwl_grid, precip_data)
     
     tfn_results.basin_avg_ar = beta(1);
     tfn_results.basin_avg_b = beta(2);
+    tfn_results.basin_avg_c = beta(3);
     
     disp('  -> TFN modeling complete.');
 end

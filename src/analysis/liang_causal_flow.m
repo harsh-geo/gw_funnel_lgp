@@ -16,6 +16,19 @@ function [causal_links] = liang_causal_flow(gwl_grid, precip_data, pumping_data)
     
     [nx, ny, nt] = size(gwl_grid);
     
+    % Ensure precip_data and pumping_data match dimensions
+    if isempty(precip_data)
+        precip_data = zeros(nx, ny, nt);
+    elseif size(precip_data, 1) ~= nx || size(precip_data, 2) ~= ny || size(precip_data, 3) ~= nt
+        precip_data = imresize3(double(precip_data), [nx, ny, nt]);
+    end
+    
+    if isempty(pumping_data)
+        pumping_data = zeros(nx, ny, nt);
+    elseif size(pumping_data, 1) ~= nx || size(pumping_data, 2) ~= ny || size(pumping_data, 3) ~= nt
+        pumping_data = imresize3(double(pumping_data), [nx, ny, nt]);
+    end
+    
     % Reshape 3D grids to 2D (pixels x time) to allow parfor loop
     num_pixels = nx * ny;
     gwl_2d = reshape(gwl_grid, num_pixels, nt);

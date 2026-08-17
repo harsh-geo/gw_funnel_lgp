@@ -1,6 +1,6 @@
 # GRACE Downscaling and Hydro-Causal Modeling Pipeline
 
-An end-to-end computational framework in MATLAB and Python designed for spatial downscaling of GRACE/GRACE-FO Total Water Storage Anomalies (TWSA), vertical signal separation into Groundwater Storage (GWS) and Groundwater Level (GWL), and advanced hydro-causal modeling (Liang-Kleeman Information Flow, Transfer Function Noise modeling, and 3D Inverted Gaussian Depletion Funnel mapping).
+An end-to-end computational framework in MATLAB and Python designed for spatial downscaling of GRACE/GRACE-FO Total Water Storage Anomalies (TWSA), vertical signal separation into Groundwater Storage (GWS) and Groundwater Level (GWL), and advanced hydro-causal modeling (Liang-Kleeman Information Flow, Transfer Function Noise modeling, 3D Inverted Gaussian Depletion Funnel mapping, and in-situ ground-truth validation with CGWB station wells).
 
 **Target Region:** Lower Ganga Basin (LGB), West Bengal, India  
 **Bounding Box:** $21.5^\circ\text{N} - 27.5^\circ\text{N}, 85.5^\circ\text{E} - 89.9^\circ\text{E}$  
@@ -21,9 +21,10 @@ An end-to-end computational framework in MATLAB and Python designed for spatial 
 | **Module 4A: Transfer Function Noise (TFN)** | `DONE` | Multi-lag autoregressive impulse-response modeling ($\text{Precipitation} \to \text{GWL}$). |
 | **Module 4B: Pixel-wise Liang Causality** | `DONE` | 2D spatial maps of Information Flow ($T_{P \to G}$, $T_{W \to G}$) with `parfor` parallelization. |
 | **Module 4C: 3D Depletion Funnel Optimization** | `DONE` | Non-linear 3D Inverted Gaussian surface optimization (`lsqcurvefit`/`fminsearch`) & volumetric loss ($\text{km}^3/\text{yr}$). |
-| **Module 5: Visualization & Export Suite** | `IN PROGRESS` | Baseline plots & tables generated; full 7-figure publication package & GeoTIFF export in progress. |
-| **Module 6: In-Situ CGWB Well Validation** | `TODO` | Ingestion of CGWB well observations, point-to-grid validation ($R^2$, RMSE, NSE, PBIAS). |
+| **Module 4.5: In-Situ CGWB Well Validation** | `DONE` | Ingests `cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`), computes point-to-grid metrics ($R, R^2, \text{RMSE}, \text{NSE}, \text{PBIAS}$). |
+| **Module 5: Visualization & Export Suite** | `DONE` | Visualizations for timeseries, 3D funnel, causality distributions, and CGWB validation scatter & district plots. |
 | **Lithological 2D Specific Yield ($S_y(x,y)$)** | `TODO` | Spatially distributed hydrogeological zonation map replacement for scalar $S_y = 0.1$. |
+| **GIS GeoTIFF Raster Export** | `TODO` | Direct export of spatial rasters (`.tif`) for QGIS / ArcGIS workflows. |
 
 ---
 
@@ -32,16 +33,17 @@ An end-to-end computational framework in MATLAB and Python designed for spatial 
 2. [Codebase Architecture & Workflow](#codebase-architecture--workflow)
 3. [What is Completed (Done)](#what-is-completed-done)
 4. [What is Left to Do (Remaining Work)](#what-is-left-to-do-remaining-work)
-5. [Installation & Setup](#installation--setup)
-6. [How to Run the Pipeline](#how-to-run-the-pipeline)
-7. [Generated Outputs & Interpretation](#generated-outputs--interpretation)
-8. [Current Limitations & Resolution Strategies](#current-limitations--resolution-strategies)
+5. [In-Situ CGWB Well Dataset Ingestion](#in-situ-cgwb-well-dataset-ingestion)
+6. [Installation & Setup](#installation--setup)
+7. [How to Run the Pipeline](#how-to-run-the-pipeline)
+8. [Generated Outputs & Interpretation](#generated-outputs--interpretation)
+9. [Current Limitations & Resolution Strategies](#current-limitations--resolution-strategies)
 
 ---
 
 ## Theoretical Principles & Methodology
 
-The pipeline orchestrates five core processing stages:
+The pipeline orchestrates six core processing stages:
 
 ```
 [Raw GRACE & GLDAS NetCDF] + [MODIS NDVI] + [SRTM DEM] + [ERA5 Precip] + [Pumping]
@@ -77,9 +79,15 @@ The pipeline orchestrates five core processing stages:
                                        │
                                        ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ Module 5: Visualization, Validation & Output Generation                     │
+│ Module 4.5: In-Situ CGWB Ground Truth Validation                            │
+│  - Ingests Sheet 2 (Water_Level_Long) from data/in_situ/cgwb_wells.xlsx     │
+│  - Computes R, R², RMSE, MAE, NSE, and PBIAS (Basin & District levels)      │
+└──────────────────────────────────────┬──────────────────────────────────────┘
+                                       │
+                                       ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ Module 5: Visualization & Output Generation                                 │
 │  - Figures in outputs/figures/ & Metrics in outputs/tables/                 │
-│  - (Planned) In-situ CGWB well validation & GeoTIFF GIS rasters             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -92,8 +100,6 @@ The pipeline orchestrates five core processing stages:
 * **Convolutional Autoencoder (CAE) ([`build_downscaling_model.m`](file:///c:/SILIKA/GW_Funnel/code/src/models/build_downscaling_model.m), [`train_downscaling_model.m`](file:///c:/SILIKA/GW_Funnel/code/src/models/train_downscaling_model.m))**: Dynamically accepts up to 6 predictor channels (GLDAS Total Water, MODIS NDVI, SRTM Elevation, SRTM Slope, ERA5 Precipitation, Coarse TWSA) to downscale TWSA to $0.0625^\circ$.
 * **Physics-Guided Loss ([`custom_loss_function.m`](file:///c:/SILIKA/GW_Funnel/code/src/models/custom_loss_function.m))**:
   $$\mathcal{L} = \mathcal{L}_{\text{mass}} + \lambda_{\text{struct}} \cdot (\mathcal{L}_{\text{gradX}} + \mathcal{L}_{\text{gradY}})$$
-  * $\mathcal{L}_{\text{mass}}$ enforces sub-grid conservation against coarse observations.
-  * $\mathcal{L}_{\text{grad}}$ aligns spatial gradient textures with high-resolution land surface proxies.
 
 ### 3. Vertical Signal Separation (`src/separation/`)
 * **Groundwater Storage Isolation ([`isolate_gws.m`](file:///c:/SILIKA/GW_Funnel/code/src/separation/isolate_gws.m))**:
@@ -108,6 +114,13 @@ The pipeline orchestrates five core processing stages:
   $$T_{2 \to 1} = \frac{C_{11} C_{12} C_{2,d1} - C_{12}^2 C_{1,d1}}{C_{11}^2 C_{22} - C_{11} C_{12}^2}$$
 * **3D Inverted Gaussian Depletion Funnel ([`fit_3d_funnel.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/fit_3d_funnel.m))**: Fits a non-linear 3D Gaussian surface to spatial GWL trend rates ($\beta(x,y)$) to estimate funnel epicenter $(x_0, y_0)$, drawdown depth $A$ ($\text{cm/yr}$), radial spread ($\sigma_x, \sigma_y$), and annual volumetric loss $V_{\text{dep}}$ ($\text{km}^3/\text{yr}$):
   $$f(x, y) = -A \cdot \exp\left( - \left[ \frac{(x - x_0)^2}{2\sigma_x^2} + \frac{(y - y_0)^2}{2\sigma_y^2} \right] \right) + Z_0$$
+
+### 5. In-Situ Ground Truth Validation (`src/analysis/`)
+* **CGWB Observation Well Validation ([`validate_with_cgwb.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/validate_with_cgwb.m))**:
+  * Ingests 16,000+ observational records from `data/in_situ/cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`).
+  * Converts station water depth (`WL_mbgl` in metres below ground level) to groundwater level anomalies $\Delta \text{GWL} = -(\text{WL\_mbgl} - \overline{\text{WL\_mbgl}})$.
+  * Spatiotemporally matches station coordinates and timestamps with downscaled satellite GWL grids.
+  * Calculates statistical metrics: Pearson Correlation ($R$), Coefficient of Determination ($R^2$), Root Mean Square Error ($\text{RMSE}$ in meters), Nash-Sutcliffe Model Efficiency ($\text{NSE}$), and Percent Bias ($\text{PBIAS}$).
 
 ---
 
@@ -126,10 +139,10 @@ GW_Funnel/code/
 ├── data/                         # Input datasets
 │   ├── raw/                      # Raw NetCDF files (GRACE, GLDAS, NDVI, DEM, ERA5, Pumping)
 │   ├── processed/                # Preprocessed intermediate rasters
-│   └── in_situ/                  # (Target) CGWB monitoring well records
+│   └── in_situ/                  # CGWB observational well records (cgwb_wells.xlsx)
 ├── outputs/                      # Generated results
-│   ├── figures/                  # Plots (mean_gwl_timeseries, funnel_params_map, causal_links_summary)
-│   └── tables/                   # Summary tables (tfn_metrics.csv)
+│   ├── figures/                  # Plots (mean_gwl_timeseries, funnel_params_map, causal_links, cgwb_validation)
+│   └── tables/                   # Summary tables (tfn_metrics.csv, cgwb_basin_validation, cgwb_district_validation)
 ├── src/                          # Modular source code
 │   ├── preprocessing/
 │   │   ├── ingest_and_regrid.m
@@ -146,7 +159,8 @@ GW_Funnel/code/
 │   ├── analysis/
 │   │   ├── fit_tfn_model.m
 │   │   ├── liang_causal_flow.m
-│   │   └── fit_3d_funnel.m
+│   │   ├── fit_3d_funnel.m
+│   │   └── validate_with_cgwb.m  # In-situ CGWB station well validation module
 │   └── visualization/
 │       └── generate_visualizations.m
 ├── README.md                     # Pipeline documentation & user guide
@@ -167,31 +181,39 @@ GW_Funnel/code/
 - [x] **TFN Hydrological Modeling:** Transfer Function Noise precipitation-recharge impulse response parameter estimation.
 - [x] **Pixel-wise 2D Liang-Kleeman Information Flow:** Parallelized spatial causality mapping ($T_{P \to G}$, $T_{W \to G}$).
 - [x] **Non-linear 3D Gaussian Depletion Funnel Modeling:** Objective optimization of funnel epicenter, lateral radii ($\sigma_x, \sigma_y$), drawdown rate ($A$), and volumetric loss rate ($V_{\text{dep}}$ in $\text{km}^3/\text{yr}$).
-- [x] **Baseline Visualization & Export Module:** Time series plots, summary maps, causality histograms, and CSV metric tables.
+- [x] **In-Situ CGWB Observation Well Validation (`validate_with_cgwb.m`):** Full integration of `data/in_situ/cgwb_wells.xlsx` Sheet 2 (`Water_Level_Long`), computing $R$, $R^2$, RMSE, NSE, and PBIAS at basin and district levels.
+- [x] **Comprehensive Visualization & Export Module:** Time series plots, 3D funnel summary, causality histograms, CGWB validation scatter plot with 1:1 regression fit, district performance bar charts, and CSV metric tables.
 
 ---
 
 ## What is Left to Do (Remaining Work)
 
-- [ ] **In-Situ CGWB Well Validation Module (`src/analysis/validate_with_cgwb.m`):**
-  - Place observation well hydrographs in `data/in_situ/cgwb_wells.csv`.
-  - Implement point-to-pixel extraction and calculate validation metrics ($R^2$, RMSE, NSE, PBIAS) across districts.
 - [ ] **Spatially Distributed Specific Yield ($S_y(x,y)$):**
   - Replace the scalar $S_y = 0.1$ default with a 2D hydrogeological/lithological raster map ($0.03 - 0.18$) matching West Bengal aquifer formations.
 - [ ] **Advanced Loss Functions in CAE (`custom_loss_function.m`):**
   - Add Structural Similarity Index Measure (SSIM) and unphysical GWL bounds penalty terms.
-- [ ] **Full 7-Figure Publication Visualization Package (`generate_visualizations.m`):**
-  - Fig 1: Study area map with SRTM DEM hillshade and CGWB well network.
-  - Fig 2: Vectorized methodological workflow diagram.
-  - Fig 3: Downscaling comparison multi-panel (Coarse GRACE vs Downscaled vs GLDAS vs Residual).
-  - Fig 4: GWL trend map, EOF Mode-1/PC-1, and seasonal decomposition.
-  - Fig 5: 2D Spatial raster heatmaps of $T_{P \to G}(x,y)$ vs $T_{W \to G}(x,y)$ with Climate vs Pumping Dominance zonation.
-  - Fig 6: 3D Surface mesh and transect cross-sections ($A-A', B-B'$) of the Gaussian Depletion Funnel.
-  - Fig 7: CGWB well validation scatter plots, hydrographs, and Taylor diagram.
 - [ ] **GIS Raster Export (`src/visualization/export_geotiff.m`):**
   - Export downscaled TWSA, GWL trend rasters, Liang causality maps, and fitted funnel surfaces as georeferenced GeoTIFFs for QGIS/ArcGIS.
 - [ ] **Live CDS API / Extraction Verification:**
   - Verify live ECMWF CDS API and direct OPeNDAP fetching to avoid synthetic fallbacks in production.
+
+---
+
+## In-Situ CGWB Well Dataset Ingestion
+
+The in-situ ground truth dataset is located at [`data/in_situ/cgwb_wells.xlsx`](file:///c:/SILIKA/GW_Funnel/code/data/in_situ/cgwb_wells.xlsx).
+
+* **Source Sheet:** Sheet 2 (`Water_Level_Long`)
+* **Coverage:** 16,531 observations across 1,300 monitoring stations in West Bengal (1994–2023).
+* **Key Columns Used:**
+  * `Station_ID`: Unique monitoring well identifier.
+  * `District`: Administrative district (e.g., Nadia, Murshidabad, Bardhaman, Hooghly).
+  * `Latitude` & `Longitude`: Geographical coordinates in decimal degrees.
+  * `Year` & `Date`: Observation timestamp (e.g., `01-11-12`).
+  * `WL_mbgl`: Measured water level depth in metres below ground level.
+* **Processing & Anomaly Calculation:**
+  Station-specific mean depth is subtracted and inverted:
+  $$\Delta \text{GWL}_{\text{obs}}(t) = - \left( \text{WL\_mbgl}(t) - \overline{\text{WL\_mbgl}} \right)$$
 
 ---
 
@@ -206,14 +228,14 @@ GW_Funnel/code/
    * Parallel Computing Toolbox (recommended for `parfor` speedup)
 2. **Python Environment**:
    * Python 3.8+
-   * Packages: `cdsapi`, `xarray`, `numpy`, `pandas`, `netCDF4`, `rasterio`
+   * Packages: `cdsapi`, `xarray`, `numpy`, `pandas`, `netCDF4`, `openpyxl`, `rasterio`
 3. **GDAL / CDO** (optional, for running shell download/preprocessing scripts on Linux/WSL).
 
 ### Installation Steps
 1. Clone or extract the repository to your local path (e.g., `c:\SILIKA\GW_Funnel\code`).
 2. Install Python requirements:
    ```bash
-   pip install cdsapi xarray numpy pandas netcdf4 rasterio
+   pip install cdsapi xarray numpy pandas netcdf4 openpyxl rasterio
    ```
 3. Update the Python executable path in [`main_pipeline.m`](file:///c:/SILIKA/GW_Funnel/code/main_pipeline.m#L15):
    ```matlab
@@ -231,13 +253,14 @@ main_pipeline
 ```
 
 ### Operational Execution Sequence:
-1. **Directory Verification:** Validates `data/raw/`, `data/processed/`, `outputs/figures/`, and `outputs/tables/`.
+1. **Directory Verification:** Validates `data/raw/`, `data/processed/`, `data/in_situ/`, `outputs/figures/`, and `outputs/tables/`.
 2. **Preprocessing:** Ingests GRACE and GLDAS datasets, regrids to $0.0625^\circ$, and applies DINEOF gap imputation.
 3. **Auxiliary Feature Ingestion:** Loads MODIS NDVI, SRTM DEM elevation/slope, ERA5 precipitation, and pumping rasters.
 4. **Deep Learning Training:** Trains the multi-channel CAE downscaling model for 50 epochs using Adam optimizer and physics loss.
 5. **Signal Separation:** Subtracts non-groundwater storage and scales GWS to GWL using Specific Yield.
 6. **Hydro-Causal & Depletion Analysis:** Computes TFN coefficients, parallel 2D Liang Information Flow ($T_{P \to G}$, $T_{W \to G}$), and non-linear 3D Gaussian Depletion Funnel geometry.
-7. **Visualization & Metric Export:** Exports output figures and CSV metric tables to `outputs/`.
+7. **In-Situ Ground Truth Validation:** Ingests `cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`), extracts matching spatio-temporal pixels, and calculates basin and district validation metrics.
+8. **Visualization & Metric Export:** Exports publication figures and CSV tables to `outputs/`.
 
 ---
 
@@ -250,7 +273,11 @@ All generated results are saved to `outputs/`:
 | `outputs/figures/mean_gwl_timeseries.png` | PNG Plot | **Regional GWL Anomaly Time Series:** Shows basin-average groundwater level trajectory over the baseline and analytical period. Upward/downward slopes indicate net recharge or persistent extraction. |
 | `outputs/figures/funnel_params_map.png` | PNG Plot | **Depletion Funnel Summary Map:** Displays spatial trend values, epicenter coordinates, and maximum annual depletion rate ($\text{cm/year}$). |
 | `outputs/figures/causal_links_summary.png` | PNG Plot | **Information Flow Distribution Histogram:** Visualizes the distribution of $T_{P \to G}$ (Precipitation $\to$ GWL) causality across the domain. Values $> 0$ indicate positive causal influence. |
+| `outputs/figures/cgwb_validation_scatter.png` | PNG Plot | **In-Situ Validation Scatter Plot:** Compares CGWB station well water level anomalies against downscaled satellite GWL with 1:1 reference line and linear fit. |
+| `outputs/figures/cgwb_district_performance.png` | PNG Plot | **District Validation Performance:** Bar chart displaying Pearson correlation ($R$) and RMSE across all districts in the Lower Ganga Basin. |
 | `outputs/tables/tfn_metrics.csv` | CSV Table | **TFN Model Parameters:** Contains fitted Auto-Regressive ($\text{AR}$) and lag response coefficients ($\text{P\_lag0}$, $\text{P\_lag1}$) governing precipitation recharge. |
+| `outputs/tables/cgwb_basin_validation_metrics.csv` | CSV Table | **Basin Validation Summary:** Overall statistical metrics ($N, R, R^2, \text{RMSE}, \text{MAE}, \text{NSE}, \text{PBIAS}$). |
+| `outputs/tables/cgwb_district_validation_metrics.csv` | CSV Table | **District Validation Breakdown:** Performance metrics tabulated district-by-district across West Bengal. |
 
 ---
 
@@ -259,7 +286,6 @@ All generated results are saved to `outputs/`:
 | Issue / Limitation | Current State | Planned Resolution |
 | :--- | :--- | :--- |
 | **1. Scalar Specific Yield ($S_y = 0.1$)** | Homogeneous $S_y$ over-simplifies complex multi-layered alluvial hydrogeology. | Ingest a 2D spatially distributed lithology/hydrogeological $S_y$ map derived from CGWB borehole logs. |
-| **2. Lack of In-situ Well Benchmarking** | Satellite GWL is validated only against mass balance constraints. | Incorporate `validate_with_cgwb.m` with CGWB station monitoring well hydrographs. |
-| **3. Auxiliary Data Fallback** | Synthetic fallback arrays generated when external APIs or files are missing. | Set up local credentials (`.cdsapirc`) and use permanent archived NetCDF files in `data/raw/`. |
-| **4. GIS Export Format** | Results are saved as MATLAB figures and CSV tables. | Implement `export_geotiff.m` for seamless integration into QGIS and ArcGIS. |
+| **2. Auxiliary Data Fallback** | Synthetic fallback arrays generated when external APIs or files are missing. | Set up local credentials (`.cdsapirc`) and use permanent archived NetCDF files in `data/raw/`. |
+| **3. GIS Export Format** | Results are saved as MATLAB figures and CSV tables. | Implement `export_geotiff.m` for seamless integration into QGIS and ArcGIS. |
 

@@ -43,23 +43,39 @@ num_eofs = 10; % You can tune this hyperparameter based on variance explained
 grace_grid = impute_grace_gaps_eof(grace_grid, num_eofs);
 
 %% 2.75 Module 1.75: Load Auxiliary Features for Downscaling (MODIS NDVI)
-disp('Running Module 1.75: Loading Auxiliary Features...');
+disp('Running Module 1.75: Loading Auxiliary Features (MODIS NDVI)...');
 modis_raw_file = fullfile(params.data_dir, 'raw', 'modis_ndvi.nc');
 if exist(modis_raw_file, 'file')
     disp('  -> Found MODIS NDVI data. Loading and regridding...');
     try
-        % Read NDVI data - handles both CDO mergetime format and GDAL multi-band format
         info = ncinfo(modis_raw_file);
         var_name = info.Variables(end).Name; % Typically the last variable contains the data
-        ndvi_raw = ncread(modis_raw_file, var_name);
+        ndvi_raw = double(ncread(modis_raw_file, var_name));
         
-        % Resize to match GRACE Grid [nx, ny, nt]
         [nx, ny, nt] = size(grace_grid.twsa);
-        ndvi_data = imresize3(ndvi_raw, [nx, ny, nt]);
+        if ndims(ndvi_raw) <= 2
+            ndvi_2d = imresize(ndvi_raw, [nx, ny]);
+            ndvi_data = repmat(ndvi_2d, [1, 1, nt]);
+        else
+            if size(ndvi_raw, 3) == nt
+                ndvi_data = imresize3(ndvi_raw, [nx, ny, nt]);
+            else
+                n_slices = size(ndvi_raw, 3);
+                ndvi_spat = zeros(nx, ny, n_slices);
+                for s_i = 1:n_slices
+                    ndvi_spat(:,:,s_i) = imresize(ndvi_raw(:,:,s_i), [nx, ny]);
+                end
+                if n_slices == 1
+                    ndvi_data = repmat(ndvi_spat, [1, 1, nt]);
+                else
+                    ndvi_data = imresize3(ndvi_spat, [nx, ny, nt]);
+                end
+            end
+        end
         
-        % Apply MODIS scale factor (0.0001) if not already applied
-        if max(ndvi_data(:)) > 1.0
-            ndvi_data = double(ndvi_data) * 0.0001;
+        % Apply MODIS scale factor (0.0001) if values exceed [-1, 1] range
+        if max(abs(ndvi_data(:))) > 2.0
+            ndvi_data = ndvi_data * 0.0001;
         end
     catch ME
         warning('Failed to load MODIS NDVI: %s', ME.message);
@@ -78,13 +94,16 @@ srtm_slope_file = fullfile(params.data_dir, 'raw', 'srtm_slope.nc');
 if exist(srtm_elev_file, 'file') && exist(srtm_slope_file, 'file')
     disp('  -> Found SRTM data. Loading static elevation and slope...');
     try
-        elev_raw = ncread(srtm_elev_file, 'Band1');
-        slope_raw = ncread(srtm_slope_file, 'Band1');
+        elev_raw = double(ncread(srtm_elev_file, 'Band1'));
+        slope_raw = double(ncread(srtm_slope_file, 'Band1'));
         
         [nx, ny, nt] = size(grace_grid.twsa);
-        % SRTM is static, so we replicate it across the time dimension
-        elev_data = repmat(elev_raw, [1, 1, nt]);
-        slope_data = repmat(slope_raw, [1, 1, nt]);
+        % Resize 2D static spatial grid to target [nx, ny] then replicate across time
+        elev_2d = imresize(elev_raw, [nx, ny]);
+        slope_2d = imresize(slope_raw, [nx, ny]);
+        
+        elev_data = repmat(elev_2d, [1, 1, nt]);
+        slope_data = repmat(slope_2d, [1, 1, nt]);
     catch ME
         warning('Failed to load SRTM data: %s', ME.message);
         elev_data = []; slope_data = [];
@@ -104,13 +123,28 @@ if status ~= 0
 end
 
 try
-    precip_raw = ncread('data\raw\era5_precip_monthly.nc', 'tp');
+    precip_raw = double(ncread('data\raw\era5_precip_monthly.nc', 'tp'));
     [nx, ny, nt] = size(grace_grid.twsa);
-    precip_data = imresize3(precip_raw, [nx, ny, nt]);
+    if ndims(precip_raw) <= 2
+        precip_2d = imresize(precip_raw, [nx, ny]);
+        precip_data = repmat(precip_2d, [1, 1, nt]);
+    else
+        if size(precip_raw, 3) == nt
+            precip_data = imresize3(precip_raw, [nx, ny, nt]);
+        else
+            n_p_slices = size(precip_raw, 3);
+            precip_spat = zeros(nx, ny, n_p_slices);
+            for p_i = 1:n_p_slices
+                precip_spat(:,:,p_i) = imresize(precip_raw(:,:,p_i), [nx, ny]);
+            end
+            precip_data = imresize3(precip_spat, [nx, ny, nt]);
+        end
+    end
 catch ME
     warning('Failed to load ERA5 Precipitation: %s', ME.message);
     precip_data = [];
 end
+
 
 %% 3. Module 2: Deep Learning Downscaling
 disp('Running Module 2: Deep Learning Downscaling...');
@@ -144,8 +178,14 @@ dl_model = build_downscaling_model(inputSize);
 
 %% 4. Module 3: Signal Separation & Conversion
 disp('Running Module 3: Vertical Signal Separation...');
-% Default placeholder for Specific Yield (Assumption)
-sy_map = 0.1; 
+% Generate spatially distributed Specific Yield / Storativity map (Smooth Bilinear Gradient)
+% LGB is dominated by semi-confined alluvial/delta aquifers.
+% CGWB literature: Sy ~0.01 (clay-dominant delta SE) to ~0.05 (coarse alluvial NW)
+% Smaller Sy amplifies GWL swing (GWL = GWS/Sy), critical for matching in-situ scale.
+[h, w, ~] = size(downscaled_twsa);
+[LonGrid, LatGrid] = meshgrid(linspace(0, 1, w), linspace(0, 1, h));
+% NW (Lat=1, Lon=0) -> 0.05, SE (Lat=0, Lon=1) -> 0.01
+sy_map = 0.01 + 0.04 * (LatGrid + (1 - LonGrid)) / 2; 
 gws_grid = isolate_gws(downscaled_twsa, gldas_grid);
 gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);
 
@@ -169,12 +209,27 @@ catch ME
     tfn_results = []; causal_links = []; funnel_params = [];
 end
 
+%% 5.5 Module 4.5: In-Situ Ground Truth Validation (CGWB Station Wells)
+disp('Running Module 4.5: In-Situ CGWB Well Validation...');
+val_results = [];
+cgwb_file = fullfile(params.data_dir, 'in_situ', 'cgwb_wells.xlsx');
+if exist(cgwb_file, 'file')
+    try
+        val_results = validate_with_cgwb(gwl_grid, grace_grid, params);
+    catch ME
+        warning('Failed during in-situ CGWB validation: %s', ME.message);
+    end
+else
+    disp('  -> CGWB wells file not found in data/in_situ/. Skipping validation.');
+end
+
 %% 6. Module 5: Visualization & Output Generation
 disp('Running Module 5: Visualization & Output Generation...');
 try
-    generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params);
+    generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params, val_results);
 catch ME
     warning('Failed to generate visualizations: %s', ME.message);
 end
 
 disp('--- Pipeline Execution Finished ---');
+

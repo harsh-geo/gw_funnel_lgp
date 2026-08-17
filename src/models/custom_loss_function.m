@@ -59,11 +59,16 @@ function [loss, gradients] = custom_loss_function(dlnet, dlX, dlY_coarse, dlGLDA
     
     loss_struct = loss_gradX + loss_gradY;
     
-    %% Combine Losses
-    % Lambda weighting factor (hyperparameter to tune)
-    lambda_struct = 0.1; 
+    %% 3. Global Amplitude/Mass Constraint (Basin-average level)
+    % Enforce that the mean spatial prediction matches the mean spatial target per batch
+    loss_amplitude = mse(mean(dlY_pred, [1, 2]), mean(dlY_coarse, [1, 2]));
     
-    loss = loss_mass + lambda_struct * loss_struct;
+    %% Combine Losses
+    % Lambda weighting factors (hyperparameters to tune)
+    lambda_struct = 0.1; 
+    lambda_amp = 0.1;
+    
+    loss = loss_mass + lambda_struct * loss_struct + lambda_amp * loss_amplitude;
     
     %% Compute Gradients
     gradients = dlgradient(loss, dlnet.Learnables);

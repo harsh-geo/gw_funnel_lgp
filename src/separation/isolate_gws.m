@@ -18,12 +18,14 @@ function gws_grid = isolate_gws(downscaled_twsa, gldas_grid)
     [h_g, w_g, t_g] = size(gldas_grid.total_water);
     
     if (h_t ~= h_g) || (w_t ~= w_g) || (t_t ~= t_g)
-        error('Dimension mismatch: downscaled TWSA (%dx%dx%d) and GLDAS (%dx%dx%d) do not match.', ...
-            h_t, w_t, t_t, h_g, w_g, t_g);
+        disp('  -> Adjusting GLDAS dimensions to match downscaled TWSA...');
+        gldas_aligned = imresize3(double(gldas_grid.total_water), [h_t, w_t, t_t]);
+    else
+        gldas_aligned = gldas_grid.total_water;
     end
     
     % GWS = TWSA - (Soil Moisture + Snow + Canopy)
-    gws_grid = downscaled_twsa - gldas_grid.total_water;
+    gws_grid = downscaled_twsa - gldas_aligned;
     
     disp('  -> GWS signal successfully isolated.');
 end

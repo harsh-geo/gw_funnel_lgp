@@ -113,17 +113,31 @@ function [funnel_params] = fit_3d_funnel(gwl_grid, params)
     % The integral of exp(-x^2/(2s^2)) over x, y is 2 * pi * sig_x * sig_y (in pixel area units)
     vol_loss_km3_yr = 2 * pi * A_km * sig_x_opt * sig_y_opt * pixel_area_km2;
     
+    % Interpolate to geographic coordinates
+    lon_target = params.bbox(3) : params.target_res : params.bbox(4);
+    lat_target = params.bbox(1) : params.target_res : params.bbox(2);
+    
+    if ~isnan(x0_opt) && ~isnan(y0_opt)
+        center_lon = interp1(1:length(lon_target), lon_target, x0_opt, 'linear', 'extrap');
+        center_lat = interp1(1:length(lat_target), lat_target, y0_opt, 'linear', 'extrap');
+    else
+        center_lon = NaN;
+        center_lat = NaN;
+    end
+    
     funnel_params.center_x_idx = round(x0_opt);
     funnel_params.center_y_idx = round(y0_opt);
     funnel_params.center_x_continuous = x0_opt;
     funnel_params.center_y_continuous = y0_opt;
+    funnel_params.center_lon = center_lon;
+    funnel_params.center_lat = center_lat;
     funnel_params.max_depletion_rate = A_opt; % A (cm/year)
     funnel_params.sigma_x = sig_x_opt;
     funnel_params.sigma_y = sig_y_opt;
     funnel_params.Z0 = Z0_opt;
     funnel_params.volumetric_loss_km3_yr = vol_loss_km3_yr;
     
-    fprintf('  -> Funnel center located at grid (%.1f, %.1f) with depletion depth %.2f cm/yr.\n', x0_opt, y0_opt, A_opt);
+    fprintf('  -> Funnel center located at (Lon: %.3f, Lat: %.3f) with depletion depth %.2f cm/yr.\n', center_lon, center_lat, A_opt);
     fprintf('  -> Volumetric loss: %.4f km^3/yr.\n', vol_loss_km3_yr);
     disp('  -> Funnel geometry mapping complete.');
 end
