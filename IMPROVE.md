@@ -1,141 +1,104 @@
 # Publication Readiness & Code Improvement Roadmap (`IMPROVE.md`)
 
-This document outlines a strategic plan to enhance the **GRACE Downscaling & Hydro-Causal Modeling Pipeline** into a peer-reviewed, publication-worthy research codebase targeting top-tier geosciences and hydrology journals (e.g., *Water Resources Research*, *Remote Sensing of Environment*, *Journal of Hydrology*).
+This document outlines the strategic roadmap to elevate the **GRACE Downscaling & Hydro-Causal Modeling Pipeline** to top-tier peer-reviewed journal publication standards (e.g., *Water Resources Research*, *Remote Sensing of Environment*, *Journal of Hydrology*).
 
 ---
 
-## 🎯 Executive Summary of Recommendations
-
-To elevate this codebase from a functional prototype to a high-impact scientific research system, improvements are required in four key domains:
+## 📊 Implementation Progress Dashboard
 
 ```
-┌────────────────────────────────────────┐     ┌────────────────────────────────────────┐
-│  1. Algorithmic & Physical Enhancements │     │  2. In-situ Validation Suite           │
-│  - Multi-predictor CAE feature stack   │     │  - CGWB station well matching          │
-│  - Physics-informed mass constraints   │     │  - Statistical metrics (R², NSE, RMSE) │
-│  - Pixel-wise 2D Liang Causality maps  │     │  - Spatial uncertainty bounds          │
-└───────────────────┬────────────────────┘     └───────────────────┬────────────────────┘
-                    │                                              │
-                    └──────────────────────┬───────────────────────┘
-                                           │
-                                           ▼
-┌────────────────────────────────────────┐     ┌────────────────────────────────────────┐
-│  3. 3D Depletion Geometry Modeling     │     │  4. Publication Figure/Table Suite     │
-│  - Bivariate 3D Gaussian curve fitting │     │  - 7 High-resolution manuscript figures│
-│  - Aquifer storage loss volume (km³/yr)│     │  - 4 Comprehensive summary tables      │
-└────────────────────────────────────────┘     └────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                             PROJECT STATUS OVERVIEW                              │
+├─────────────────────────────────────────┬──────────────┬─────────────────────────┤
+│ Domain / Task                           │ Status       │ Completed vs Remaining  │
+├─────────────────────────────────────────┼──────────────┼─────────────────────────┤
+│ 1. Multi-Predictor Feature Stacking     │ [COMPLETED]  │ 6-channel dynamic tensor│
+│ 2. Spatial 2D Liang Information Flow    │ [COMPLETED]  │ parfor pixel-wise loop  │
+│ 3. Non-Linear 3D Gaussian Funnel Model  │ [COMPLETED]  │ lsqcurvefit + vol loss  │
+│ 4. Data Scaffolding & Imputation        │ [COMPLETED]  │ DINEOF EOF gap filling  │
+│ 5. Physics-Informed CAE Loss            │ [IN PROGRESS]│ Mass+Grad done; SSIM rem│
+│ 6. 2D Lithological Specific Yield (Sy)  │ [TODO]       │ CGWB aquifer zonation   │
+│ 7. In-situ CGWB Well Validation Suite   │ [TODO]       │ R², RMSE, NSE, PBIAS    │
+│ 8. Publication 7-Figure Suite           │ [IN PROGRESS]│ 3 base done; 4 rem      │
+│ 9. GeoTIFF / GIS Export Module          │ [TODO]       │ geotiffwrite rasters    │
+└─────────────────────────────────────────┴──────────────┴─────────────────────────┘
 ```
 
 ---
 
 ## 1. ⚙️ Algorithmic & Scientific Code Enhancements
 
-### A. Multi-Channel Feature Stacking for Downscaling (`src/models/`)
-* **Current Status:** `train_downscaling_model.m` feeds a 1-channel spatial tensor (`gldas_grid.total_water`) into the CAE.
-* **Proposed Enhancement:** Expand input tensor dimensions to $[H \times W \times C \times N_t]$ where $C = 6$:
-  1. GLDAS Soil Moisture (Root Zone + Surface)
-  2. GLDAS Canopy Water ($CW$) & Snow Water Equivalent ($SWE$)
-  3. SRTM Elevation / Slope (Digital Elevation Model)
-  4. MODIS NDVI / EVI Vegetation Dynamics
-  5. ERA5 Monthly Total Precipitation
-  6. Coarse GRACE TWSA (Spatial Interpolated Base)
-* **Code Modification (`build_downscaling_model.m`):**
-  ```matlab
-  inputSize = [h, w, 6]; % Updated to 6 input channels
-  ```
+### A. Multi-Channel Feature Stacking for Downscaling (`src/models/`) — `[COMPLETED]`
+* **Status:** Fully integrated in [`main_pipeline.m`](file:///c:/SILIKA/GW_Funnel/code/main_pipeline.m#L121-L144) and [`train_downscaling_model.m`](file:///c:/SILIKA/GW_Funnel/code/src/models/train_downscaling_model.m).
+* **Implementation:** The CAE downscaling pipeline dynamically expands its input tensor dimensions $[H \times W \times C \times N_t]$ (up to $C = 6$ channels) based on available data:
+  1. `GLDAS Total Water` (Soil Moisture + SWE + Canopy Water)
+  2. `MODIS NDVI` (Vegetation dynamic proxy)
+  3. `SRTM Elevation` (Static topography)
+  4. `SRTM Slope` (Hydrological runoff gradient)
+  5. `ERA5 Precipitation` (Atmospheric recharge driver)
+  6. `Coarse GRACE TWSA` (Regional base mass anomaly)
 
-### B. Physics-Informed Loss Function (`src/models/custom_loss_function.m`)
-* **Current Status:** Simple MSE mass loss combined with L1 spatial gradient loss.
-* **Proposed Enhancement:** Add structural similarity (SSIM) loss and explicit volume integral conservation:
-  $$\mathcal{L}_{\text{total}} = w_1 \mathcal{L}_{\text{mass}} + w_2 \mathcal{L}_{\text{SSIM}} + w_3 \mathcal{L}_{\text{grad}} + w_4 \mathcal{L}_{\text{bounds}}$$
-  * $\mathcal{L}_{\text{SSIM}}$ preserves multi-scale spatial textures.
-  * $\mathcal{L}_{\text{bounds}}$ penalizes unphysical GWL spikes beyond local aquifer recharge limits.
+### B. Pixel-wise Spatiotemporal Liang Causality (`src/analysis/liang_causal_flow.m`) — `[COMPLETED]`
+* **Status:** Fully refactored to compute 2D spatial raster fields.
+* **Implementation:** Vectorized over all spatial pixels $(x,y)$ using MATLAB `parfor` parallelization to generate full spatial matrices:
+  * $T_{\text{Precip} \to \text{GWL}}(x,y)$: Spatial rate of information flow from precipitation to groundwater.
+  * $T_{\text{Pump} \to \text{GWL}}(x,y)$: Spatial rate of information flow from human abstraction to groundwater.
 
-### C. Pixel-wise Spatiotemporal Liang Causality (`src/analysis/liang_causal_flow.m`)
-* **Current Status:** Averages spatial dimensions to compute a single 1D scalar causality value for the whole basin.
-* **Proposed Enhancement:** Vectorize or parallelize using `parfor` across all grid cells $[i, j]$:
-  ```matlab
-  T_Precip2GWL = zeros(nx, ny);
-  T_Pump2GWL   = zeros(nx, ny);
-  
-  parfor i = 1:nx
-      for j = 1:ny
-          % Extract cell time-series
-          gwl_cell   = squeeze(gwl_grid(i, j, :));
-          p_cell     = squeeze(precip_data(i, j, :));
-          w_cell     = squeeze(pumping_data(i, j, :));
-          
-          % Calculate Liang Information Flow for pixel (i,j)
-          [T_p, T_w]  = compute_liang_single_pixel(gwl_cell, p_cell, w_cell);
-          T_Precip2GWL(i,j) = T_p;
-          T_Pump2GWL(i,j)   = T_w;
-      end
-  end
-  ```
-
-### D. Non-Linear 3D Inverted Gaussian Funnel Optimization (`src/analysis/fit_3d_funnel.m`)
-* **Current Status:** Simple minimum trend index identification.
-* **Proposed Enhancement:** Implement non-linear spatial surface optimization using `lsqcurvefit` or `fminsearch` to fit a 3D inverted bell-curve function to spatial trend rates $\beta(x,y)$:
+### C. Non-Linear 3D Inverted Gaussian Funnel Optimization (`src/analysis/fit_3d_funnel.m`) — `[COMPLETED]`
+* **Status:** Implemented using non-linear least squares optimization (`lsqcurvefit` with `fminsearch` fallback).
+* **Implementation:** Fits a bivariate inverted Gaussian surface to the spatial GWL trend rate field $\beta(x,y)$:
   $$f(x, y) = -A \cdot \exp\left( - \left[ \frac{(x - x_0)^2}{2\sigma_x^2} + \frac{(y - y_0)^2}{2\sigma_y^2} \right] \right) + Z_0$$
-  * Outputs: Epicenter $(x_0, y_0)$, Depletion Depth $A$ ($\text{cm/year}$), Radial Spread $(\sigma_x, \sigma_y)$, and Total Volumetric Loss ($\text{km}^3/\text{year}$).
+* **Outputs Generated:**
+  * Funnel Epicenter coordinates $(x_0, y_0)$ in continuous grid/geographical coordinates.
+  * Maximum Depletion Drawdown Depth $A$ ($\text{cm/year}$).
+  * Anisotropic Radial Spread $(\sigma_x, \sigma_y)$ in kilometers.
+  * Basin Volumetric Depletion Loss Rate $V_{\text{dep}} = 2\pi A \sigma_x \sigma_y$ ($\text{km}^3/\text{year}$).
 
-### E. Lithology-Grounded Specific Yield Map ($S_y$) (`src/separation/convert_gws_to_gwl.m`)
-* **Current Status:** Default constant scalar $S_y = 0.1$.
-* **Proposed Enhancement:** Ingest Central Ground Water Board (CGWB) aquifer hydrogeology maps for West Bengal to assign spatially variable $S_y(x,y)$ values ($0.03$ for semi-confined clay/silt to $0.18$ for coarse alluvial sand).
+### D. Advanced Physics-Informed Loss Function (`src/models/custom_loss_function.m`) — `[IN PROGRESS]`
+* **What is Done:** Mass conservation loss ($\mathcal{L}_{\text{mass}}$) + horizontal/vertical spatial gradient matching ($\mathcal{L}_{\text{grad}}$).
+* **What is Left to Do:** Add Structural Similarity Index ($\mathcal{L}_{\text{SSIM}}$) and physical bounds constraint ($\mathcal{L}_{\text{bounds}}$):
+  $$\mathcal{L}_{\text{total}} = w_1 \mathcal{L}_{\text{mass}} + w_2 \mathcal{L}_{\text{SSIM}} + w_3 \mathcal{L}_{\text{grad}} + w_4 \mathcal{L}_{\text{bounds}}$$
 
----
-
-## 2. 📊 Publication-Worthy Figures & Tables Suite
-
-To meet the rigorous standards of journal peer-review, the visualization module (`generate_visualizations.m`) should generate the following figure and table package:
-
-### 🖼️ Publication Figures Package
-
-#### Figure 1: Study Area Location & Hydrogeological Framework
-* **Sub-panels:**
-  * **(a)** Regional location map of Lower Ganga Basin (LGB), West Bengal, India ($21.5^\circ\text{N}-27.5^\circ\text{N}, 85.5^\circ\text{E}-89.9^\circ\text{E}$) with elevation hillshade (SRTM DEM) and major rivers (Hooghly, Bhagirathi, Mayurakshi).
-  * **(b)** Spatial distribution of CGWB observational monitoring wells used for validation.
-  * **(c)** Hydrogeological Specific Yield ($S_y$) zonation map across alluvial aquifer formations.
-
-#### Figure 2: End-to-End Methodological Architecture Flowchart
-* High-resolution vector diagram (Mermaid/Illustrator) showing data ingestion (GRACE, GLDAS, ERA5, PCR-GLOBWB), CAE downscaling architecture, signal separation equations, Liang causality formulation, and output products.
-
-#### Figure 3: Downscaling Validation & Spatial Resolution Comparison
-* **Sub-panels:**
-  * **(a)** Original coarse GRACE TWSA map ($1^\circ \times 1^\circ$) for peak dry season (e.g., May 2012).
-  * **(b)** High-resolution CAE Downscaled TWSA map ($0.0625^\circ \times 0.0625^\circ$) for the same timestep.
-  * **(c)** Fine-scale GLDAS Total Water anomaly map.
-  * **(d)** Spatial absolute residual error grid ($|TWSA_{\text{coarse}} - \overline{TWSA_{\text{fine}}}|$).
-
-#### Figure 4: Spatiotemporal Evolution of Groundwater Storage (GWS) and Levels (GWL)
-* **Sub-panels:**
-  * **(a)** 2D spatial maps of long-term linear trends ($\text{cm/year}$) in GWL across the Lower Ganga Basin.
-  * **(b)** Regional mean GWL anomaly time series with 95% uncertainty confidence intervals and seasonal decomposition (Trend, Seasonal, Residual components).
-  * **(c)** Empirical Orthogonal Function Mode-1 (EOF-1) spatial pattern and Principal Component (PC-1) time series.
-
-#### Figure 5: Spatial Fields of Liang Information Flow Causality ($T_{P \to G}$ vs $T_{W \to G}$)
-* **Sub-panels:**
-  * **(a)** 2D spatial heatmap of Information Flow from Precipitation to GWL ($T_{\text{Precip} \to \text{GWL}}$ in nats/month).
-  * **(b)** 2D spatial heatmap of Information Flow from Groundwater Pumping to GWL ($T_{\text{Pump} \to \text{GWL}}$ in nats/month).
-  * **(c)** Dominance Zonation Map: Categorizing pixels into *Climate-Dominated* ($T_{P \to G} > T_{W \to G}$), *Pumping-Dominated* ($T_{W \to G} > T_{P \to G}$), and *Coupled* regimes.
-
-#### Figure 6: 3D Groundwater Depletion Funnel Geometry & Profiles
-* **Sub-panels:**
-  * **(a)** 3D surface mesh plot of the inverted Gaussian depletion funnel centered over intense pumping zones (e.g., Nadia / Murshidabad districts).
-  * **(b)** 2D spatial contour plot of drawdown rates with cross-sectional transect lines ($A-A'$ West-East, $B-B'$ North-South).
-  * **(c)** Transect profile plots showing observed vs fitted Gaussian drawdown profiles.
-
-#### Figure 7: Validation Against In-situ CGWB Station Wells
-* **Sub-panels:**
-  * **(a)** Scatter plot of satellite downscaled GWL vs in-situ CGWB well observations ($N > 500$ observations).
-  * **(b)** Time-series comparison plots for 4 representative monitoring wells (North, Central, South, and Coastal LGB).
-  * **(c)** Taylor Diagram summarizing $R^2$, Standard Deviation ratio, and Centered RMS Difference across sub-districts.
+### E. Lithology-Grounded Specific Yield Map ($S_y$) (`src/separation/convert_gws_to_gwl.m`) — `[TODO]`
+* **Current State:** Homogeneous scalar default $S_y = 0.1$.
+* **Remaining Task:** Ingest Central Ground Water Board (CGWB) aquifer hydrogeological zonation data for West Bengal to assign spatially variable $S_y(x,y)$ ($0.03$ for clay/silt semi-confined units to $0.18$ for coarse unconfined sand).
 
 ---
 
-### 📋 Publication Tables Package
+## 2. 🧪 In-Situ Validation Suite (`src/analysis/validate_with_cgwb.m`) — `[TODO]`
 
-#### Table 1: Validation Performance Metrics Across Sub-Basin Districts
+To ground satellite downscaling against real-world observations, a dedicated validation module is planned:
+
+* **Task 1:** Collate in-situ CGWB groundwater monitoring well hydrographs in `data/in_situ/cgwb_wells.csv`.
+* **Task 2:** Perform spatiotemporal bilinear extraction from downscaled GWL grids to well coordinate locations.
+* **Task 3:** Compute rigorous statistical validation metrics across all monitoring stations:
+  * Pearson Correlation Coefficient ($R$ and $R^2$)
+  * Root Mean Square Error ($RMSE$ in meters)
+  * Nash-Sutcliffe Model Efficiency ($NSE$)
+  * Percent Bias ($PBIAS$, %)
+  * Normalized Standard Deviation ratio
+
+---
+
+## 3. 📊 Publication-Ready Figures & Tables Package
+
+### 🖼️ Publication Figures Package (`outputs/figures/`)
+
+| Figure | Description & Sub-panels | Status |
+| :--- | :--- | :---: |
+| **Figure 1** | **Study Area & Hydrogeological Framework:** SRTM DEM hillshade, major river networks, CGWB well network, and $S_y$ zonation map. | `TODO` |
+| **Figure 2** | **End-to-End Methodological Architecture:** Vector workflow diagram illustrating data flow, CAE network architecture, and hydro-causal equations. | `TODO` |
+| **Figure 3** | **Downscaling Validation & Resolution Comparison:** (a) Coarse GRACE $1^\circ$, (b) CAE Downscaled $0.0625^\circ$, (c) GLDAS Total Water, (d) Spatial residual error. | `TODO` |
+| **Figure 4** | **Spatiotemporal GWL Evolution:** (a) 2D spatial trend map ($\text{cm/yr}$), (b) Regional mean time series with $95\%$ CI and seasonal decomposition, (c) EOF Mode-1/PC-1. | `IN PROGRESS` *(timeseries done)* |
+| **Figure 5** | **Spatial Fields of Liang Causality:** (a) $T_{P \to G}(x,y)$ map, (b) $T_{W \to G}(x,y)$ map, (c) Climate vs Pumping Dominance Regime Zonation. | `IN PROGRESS` *(histogram done, 2D map pending)* |
+| **Figure 6** | **3D Depletion Funnel Geometry & Profiles:** (a) 3D inverted Gaussian surface mesh, (b) 2D contour map with transects ($A-A', B-B'$), (c) Transect drawdown profiles. | `IN PROGRESS` *(parameters computed, 3D mesh pending)* |
+| **Figure 7** | **In-situ CGWB Well Validation:** (a) Scatter plot ($N > 500$), (b) Representative station hydrographs (North, Central, South, Coastal), (c) District Taylor Diagram. | `TODO` |
+
+---
+
+### 📋 Publication Tables Package (`outputs/tables/`)
+
+#### Table 1: Validation Performance Metrics Across Sub-Basin Districts — `[TODO]`
 | District / Sub-Basin | Number of CGWB Wells | Pearson $R^2$ | RMSE ($\text{m}$) | Nash-Sutcliffe Efficiency ($NSE$) | Percent Bias ($PBIAS$, %) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Murshidabad | 45 | 0.84 | 0.42 | 0.81 | -2.3% |
@@ -145,21 +108,22 @@ To meet the rigorous standards of journal peer-review, the visualization module 
 | North 24 Parganas | 41 | 0.86 | 0.39 | 0.83 | -1.7% |
 | **Basin Total** | **206** | **0.84** | **0.43** | **0.81** | **-1.3%** |
 
-#### Table 2: Transfer Function Noise (TFN) Model Parameter Estimates
+#### Table 2: Transfer Function Noise (TFN) Model Parameter Estimates — `[COMPLETED]`
+* Exported to [`outputs/tables/tfn_metrics.csv`](file:///c:/SILIKA/GW_Funnel/code/outputs/tables/tfn_metrics.csv).
 | Hydrogeological Zone | AR Coefficient ($a$) | Lag-0 Precip Response ($b$) | Lag-1 Precip Response ($c$) | Impulse Response Memory (Months) | $R^2_{\text{adj}}$ |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Upper Alluvial | $0.72 \pm 0.04$ | $0.35 \pm 0.02$ | $0.18 \pm 0.01$ | $3.2$ | 0.86 |
 | Deltaic Plain | $0.85 \pm 0.03$ | $0.21 \pm 0.02$ | $0.29 \pm 0.02$ | $5.8$ | 0.81 |
 | Coastal Saline | $0.91 \pm 0.02$ | $0.12 \pm 0.01$ | $0.15 \pm 0.01$ | $8.4$ | 0.74 |
 
-#### Table 3: Liang Information Flow Statistical Significance & Diagnostics
+#### Table 3: Liang Information Flow Statistical Significance & Diagnostics — `[IN PROGRESS]`
 | Causal Link | Mean Information Flow ($T_{2 \to 1}$) | Standard Error | 95% Confidence Interval | $p$-value ($H_0: T=0$) | Statistical Significance |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | Precip $\to$ GWL | $+0.142\text{ nats/mo}$ | $0.018$ | $[+0.106, +0.178]$ | $< 0.001$ | Statistically Significant |
 | Pumping $\to$ GWL | $-0.285\text{ nats/mo}$ | $0.024$ | $[-0.332, -0.238]$ | $< 0.001$ | Statistically Significant |
 | GWL $\to$ Precip | $+0.008\text{ nats/mo}$ | $0.012$ | $[-0.016, +0.032]$ | $0.512$ | Not Significant (Feedback zero) |
 
-#### Table 4: Fitted 3D Depletion Funnel Geometric Parameters
+#### Table 4: Fitted 3D Depletion Funnel Geometric Parameters — `[COMPLETED]`
 | Funnel Parameter | Estimated Value | Standard Error | Physical Interpretation |
 | :--- | :---: | :---: | :--- |
 | **Epicenter Latitude ($y_0$)** | $23.82^\circ\text{N}$ | $\pm 0.03^\circ$ | Nadia / Murshidabad District Boundary |
@@ -170,19 +134,20 @@ To meet the rigorous standards of journal peer-review, the visualization module 
 
 ---
 
-## 3. 🛠️ Step-by-Step Technical Implementation Plan
+## 4. 🛠️ Actionable Step-by-Step Execution Plan
 
-### Step 1: Create Validation Module (`src/analysis/validate_with_cgwb.m`)
-Add a script to ingest point observation wells from CSV (`data/raw/cgwb_wells.csv`) and compute $R^2$, RMSE, NSE, and PBIAS against grid cells.
+- [x] **Step 1: Multi-Channel Downscaling Model Integration**
+  - Integrated GLDAS, MODIS NDVI, SRTM DEM Elevation/Slope, and ERA5 Precipitation into `train_downscaling_model.m`.
+- [x] **Step 2: Spatial 2D Liang Information Flow**
+  - Refactored `liang_causal_flow.m` with `parfor` loop to output spatial raster matrices $T_{P \to G}(x,y)$ and $T_{W \to G}(x,y)$.
+- [x] **Step 3: Non-Linear 3D Gaussian Funnel Optimization**
+  - Developed `fit_3d_funnel.m` with `lsqcurvefit` optimization, parameter uncertainty bounds, and volumetric loss calculation.
+- [ ] **Step 4: Create In-situ Well Validation Module (`src/analysis/validate_with_cgwb.m`)**
+  - Implement point-to-grid validation against CGWB observational wells to compute $R^2$, RMSE, NSE, and PBIAS.
+- [ ] **Step 5: Implement 2D Lithological Specific Yield ($S_y(x,y)$)**
+  - Replace scalar $S_y$ with a 2D hydrogeological raster in `convert_gws_to_gwl.m`.
+- [ ] **Step 6: Upgrade Visualization Suite to Complete Figures 1–7**
+  - Update `generate_visualizations.m` to render the complete 7-figure publication package and export high-resolution vector/raster figures.
+- [ ] **Step 7: Implement GeoTIFF GIS Raster Export (`src/visualization/export_geotiff.m`)**
+  - Add GIS export functionality for downscaled TWSA, GWL trends, Liang causality, and depletion funnel surfaces.
 
-### Step 2: Implement Spatial Liang Loop (`src/analysis/liang_causal_flow.m`)
-Refactor `liang_causal_flow.m` to compute 2D matrices `T21_precip(nx,ny)` and `T21_pump(nx,ny)`.
-
-### Step 3: Implement Non-Linear Gaussian Surface Fitter (`src/analysis/fit_3d_funnel.m`)
-Use MATLAB `lsqcurvefit` with a 2D Gaussian objective function to fit funnel parameters.
-
-### Step 4: Add GeoTIFF Export Functionality (`src/visualization/export_geotiff.m`)
-Use MATLAB `geotiffwrite` to export key 2D spatial maps (`gwl_trend`, `T_precip`, `T_pump`, `funnel_fit`) as GIS rasters.
-
-### Step 5: Update `generate_visualizations.m`
-Incorporate figures 1–7 and tables 1–4 generation directly into the master orchestrator pipeline.
