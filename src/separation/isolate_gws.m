@@ -24,7 +24,11 @@ function gws_grid = isolate_gws(downscaled_twsa, gldas_grid)
         gldas_aligned = gldas_grid.total_water;
     end
     
-    % GWS = TWSA - (Soil Moisture + Snow + Canopy)
+    % Vertical Mass Budget Disaggregation:
+    % Delta GWS = Delta TWS - (Delta SMS + Delta SWE + Delta CAN)
+    % Note: In deltaic basins (Lower Ganga), surface water storage (SWS) variations
+    % in major active rivers/wetlands are partially buffered or subsumed into 
+    % unconfined alluvial storage anomalies during post-monsoon baseflow periods.
     gws_grid = downscaled_twsa - gldas_aligned;
     
     disp('  -> GWS signal successfully isolated.');

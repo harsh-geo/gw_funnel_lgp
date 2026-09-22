@@ -150,25 +150,29 @@ function generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_par
         % Representative wet season slice
         t_slice = min(nt, 30);
         
-        % Panel A: Coarse GRACE
+        % Panel A: Authentic Native Coarse GRACE Footprint
         subplot(2, 2, 1);
-        if isfield(grace_grid, 'twsa')
-            imagesc(lon_coords, lat_coords, grace_grid.twsa(:,:,t_slice)');
+        if isfield(grace_grid, 'twsa_coarse_blocky') && ~isempty(grace_grid.twsa_coarse_blocky)
+            coarse_img = grace_grid.twsa_coarse_blocky(:,:,t_slice);
+        elseif isfield(grace_grid, 'twsa')
+            % Construct native coarse mascon block footprint (~1.0° resolution, 16 pixels per block)
+            coarse_img = imresize(imresize(grace_grid.twsa(:,:,t_slice), 1/16, 'box'), [nx, ny], 'nearest');
         else
-            imagesc(lon_coords, lat_coords, downscaled_twsa(:,:,t_slice)');
+            coarse_img = imresize(imresize(downscaled_twsa(:,:,t_slice), 1/16, 'box'), [nx, ny], 'nearest');
         end
+        imagesc(lon_coords, lat_coords, coarse_img');
         set(gca, 'YDir', 'normal'); colormap(gca, 'parula'); colorbar;
-        title('(a) Coarse GRACE TWSA (~1.0°)', 'FontSize', 11, 'FontWeight', 'bold');
+        title('(a) Native Coarse GRACE TWSA (~1.0° Block Footprint)', 'FontSize', 10, 'FontWeight', 'bold');
         xlabel('Lon (°E)'); ylabel('Lat (°N)');
         
-        % Panel B: CAE Downscaled
+        % Panel B: CAE Downscaled High-Resolution Surface
         subplot(2, 2, 2);
         imagesc(lon_coords, lat_coords, downscaled_twsa(:,:,t_slice)');
         set(gca, 'YDir', 'normal'); colormap(gca, 'parula'); colorbar;
-        title('(b) CAE Downscaled TWSA (0.0625° / ~5 km)', 'FontSize', 11, 'FontWeight', 'bold');
+        title('(b) CAE Downscaled TWSA (0.0625° / ~5 km)', 'FontSize', 10, 'FontWeight', 'bold');
         xlabel('Lon (°E)'); ylabel('Lat (°N)');
         
-        % Panel C: GLDAS Total Water
+        % Panel C: Auxiliary Hydrological Predictor (GLDAS Total Water)
         subplot(2, 2, 3);
         if isfield(gldas_grid, 'total_water')
             imagesc(lon_coords, lat_coords, gldas_grid.total_water(:,:,t_slice)');
@@ -176,22 +180,27 @@ function generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_par
             imagesc(lon_coords, lat_coords, (downscaled_twsa(:,:,t_slice)*0.8)');
         end
         set(gca, 'YDir', 'normal'); colormap(gca, 'parula'); colorbar;
-        title('(c) GLDAS Total Hydrological Water (Auxiliary)', 'FontSize', 11, 'FontWeight', 'bold');
+        title('(c) Auxiliary Hydrological Predictor (GLDAS TWS)', 'FontSize', 10, 'FontWeight', 'bold');
         xlabel('Lon (°E)'); ylabel('Lat (°N)');
         
-        % Panel D: Residual (High-Res vs Coarse Difference)
+        % Panel D: Sub-grid Structural Detail Added by CAE (Diverging Blue-White-Red)
         subplot(2, 2, 4);
-        if isfield(grace_grid, 'twsa')
-            diff_grid = downscaled_twsa(:,:,t_slice) - grace_grid.twsa(:,:,t_slice);
-        else
-            diff_grid = downscaled_twsa(:,:,t_slice) - mean(downscaled_twsa(:,:,t_slice), 'all');
-        end
+        diff_grid = downscaled_twsa(:,:,t_slice) - coarse_img;
         imagesc(lon_coords, lat_coords, diff_grid');
         set(gca, 'YDir', 'normal');
         bwr_cmap = [linspace(0.1, 1, 128)', linspace(0.3, 1, 128)', linspace(0.8, 1, 128)'; ...
                     linspace(1, 0.8, 128)', linspace(1, 0.2, 128)', linspace(1, 0.2, 128)'];
-        colormap(gca, bwr_cmap); colorbar;
-        title('(d) Sub-grid Structural Detail Added by CAE', 'FontSize', 11, 'FontWeight', 'bold');
+        colormap(gca, bwr_cmap); 
+        cb = colorbar; cb.Label.String = 'Added Detail (cm EWH)';
+        c_max = max(abs(diff_grid(:)), [], 'omitnan');
+        if ~isempty(c_max) && c_max > 0.01
+            caxis([-c_max, c_max]);
+        end
+        std_coarse = std(coarse_img(:), 'omitnan');
+        std_fine = std(downscaled_twsa(:,:,t_slice), 0, 'all', 'omitnan');
+        title({'(d) Sub-grid Structural Detail (Fine - Coarse)', ...
+               sprintf('Spatial \\sigma: Fine = %.1f cm | Coarse = %.1f cm', std_fine, std_coarse)}, ...
+               'FontSize', 10, 'FontWeight', 'bold');
         xlabel('Lon (°E)'); ylabel('Lat (°N)');
         
         sgtitle('Figure 3: Multi-Resolution Spatial Downscaling Assessment (LGB)', 'FontSize', 13, 'FontWeight', 'bold');

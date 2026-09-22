@@ -32,22 +32,28 @@ function [grace_processed, gldas_processed] = ingest_and_regrid(grace_file, grac
         error('Failed to read and align GRACE data. %s', ME.message);
     end
     
-    % Regrid GRACE to target resolution
+    % Regrid GRACE to target resolution (both smooth interpolated and native coarse blocky)
     [LonG, LatG] = ndgrid(lon_g, lat_g);
     n_time_g = length(time_g);
     twsa_target = NaN(length(lon_target), length(lat_target), n_time_g);
+    twsa_coarse_blocky = NaN(length(lon_target), length(lat_target), n_time_g);
     
     for t = 1:n_time_g
-        % Extract single time slice (handle orientation if necessary)
+        % Extract single time slice
         slice = double(twsa_raw(:,:,t));
         
         % If slice is entirely NaN, keep target as NaN
         if all(isnan(slice), 'all')
             twsa_target(:,:,t) = NaN;
+            twsa_coarse_blocky(:,:,t) = NaN;
         else
-            % Interpolation using griddedInterpolant
-            F = griddedInterpolant(LonG, LatG, slice, 'linear', 'none');
-            twsa_target(:,:,t) = F(LonT, LatT);
+            % Smooth interpolation for continuous processing
+            F_linear = griddedInterpolant(LonG, LatG, slice, 'linear', 'none');
+            twsa_target(:,:,t) = F_linear(LonT, LatT);
+            
+            % Native blocky footprint (nearest-neighbor) to preserve authentic coarse scale
+            F_nearest = griddedInterpolant(LonG, LatG, slice, 'nearest', 'none');
+            twsa_coarse_blocky(:,:,t) = F_nearest(LonT, LatT);
         end
     end
     
@@ -98,6 +104,7 @@ function [grace_processed, gldas_processed] = ingest_and_regrid(grace_file, grac
     
     time_common = time_g(idx_g_common);
     twsa_target = twsa_target(:,:,idx_g_common);
+    twsa_coarse_blocky = twsa_coarse_blocky(:,:,idx_g_common);
     gldas_target = gldas_target(:,:,idx_gl_common);
     
     %% Baseline Alignment (2004.0 - 2009.999)
@@ -115,6 +122,7 @@ function [grace_processed, gldas_processed] = ingest_and_regrid(grace_file, grac
         
         % Subtract baseline to create anomalies
         twsa_target = twsa_target - baseline_g;
+        twsa_coarse_blocky = twsa_coarse_blocky - baseline_g;
         gldas_target = gldas_target - baseline_gl;
     end
     
@@ -123,6 +131,9 @@ function [grace_processed, gldas_processed] = ingest_and_regrid(grace_file, grac
     grace_processed.lat = lat_target;
     grace_processed.time = time_common;
     grace_processed.twsa = twsa_target;
+    grace_processed.twsa_coarse_blocky = twsa_coarse_blocky;
+    grace_processed.lon_raw = lon_g;
+    grace_processed.lat_raw = lat_g;
     
     gldas_processed.lon = lon_target;
     gldas_processed.lat = lat_target;

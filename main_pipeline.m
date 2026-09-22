@@ -154,8 +154,8 @@ disp('Running Module 2: Deep Learning Downscaling...');
 [h, w, ~] = size(grace_grid.twsa);
 
 % Determine number of input channels based on available data
-num_channels = 1; % GLDAS is the baseline (1 channel)
-feature_names = 'GLDAS';
+num_channels = 2; % Coarse GRACE (Channel 1) + GLDAS (Channel 2) baseline
+feature_names = 'Coarse-GRACE + GLDAS';
 
 if ~isempty(ndvi_data)
     num_channels = num_channels + 1;

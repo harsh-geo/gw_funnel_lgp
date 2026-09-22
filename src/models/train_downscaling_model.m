@@ -22,23 +22,29 @@ disp('  -> Preparing data for training...');
 
 [H, W, num_time_steps] = size(grace_grid.twsa);
 
-% Determine number of channels
-num_channels = 1;
+% Stack inputs:
+% Channel 1: Coarse GRACE TWSA (Primary Large-Scale Mass Baseline)
+% Channel 2: GLDAS Total Water (Soil Moisture + SWE + Canopy)
+% Channel 3+: MODIS NDVI, SRTM Elevation/Slope, ERA5 Precipitation
+num_channels = 2; % Coarse GRACE + GLDAS
 if ~isempty(ndvi_data), num_channels = num_channels + 1; end
 if ~isempty(elev_data) && ~isempty(slope_data), num_channels = num_channels + 2; end
 if ~isempty(precip_data), num_channels = num_channels + 1; end
 
-% Stack inputs (Channel 1: GLDAS Total Water is baseline)
 inputs = zeros(H, W, num_channels, num_time_steps, 'single');
 
+% Channel 1: Coarse GRACE TWSA
+inputs(:,:,1,:) = single(grace_grid.twsa);
+
+% Channel 2: GLDAS Total Water
 if size(gldas_grid.total_water, 1) ~= H || size(gldas_grid.total_water, 2) ~= W || size(gldas_grid.total_water, 3) ~= num_time_steps
     gldas_tot = imresize3(double(gldas_grid.total_water), [H, W, num_time_steps]);
 else
     gldas_tot = gldas_grid.total_water;
 end
-inputs(:,:,1,:) = single(gldas_tot);
+inputs(:,:,2,:) = single(gldas_tot);
 
-idx = 2;
+idx = 3;
 if ~isempty(ndvi_data)
     if size(ndvi_data, 1) ~= H || size(ndvi_data, 2) ~= W || size(ndvi_data, 3) ~= num_time_steps
         ndvi_data = imresize3(double(ndvi_data), [H, W, num_time_steps]);
@@ -66,8 +72,9 @@ if ~isempty(precip_data)
     inputs(:,:,idx,:) = single(precip_data);
 end
 
-% Normalize each channel to zero mean, unit variance
-for c = 1:num_channels
+% Normalize each auxiliary channel to zero mean, unit variance
+% Note: We preserve Channel 1 (GRACE) in raw physical units (or scaled by variance)
+for c = 2:num_channels
     chan_data = inputs(:,:,c,:);
     mu = mean(chan_data(:), 'omitnan');
     sig = std(chan_data(:), 'omitnan');
@@ -75,7 +82,7 @@ for c = 1:num_channels
     inputs(:,:,c,:) = (chan_data - mu) / sig;
 end
 
-inputs(isnan(inputs)) = 0; % FIX: Prevent NaNs from entering the network
+inputs(isnan(inputs)) = 0; % Prevent NaNs from entering network
 
 % Targets (Coarse GRACE for mass conservation)
 targets = zeros(H, W, 1, num_time_steps, 'single');
@@ -137,8 +144,8 @@ for epoch = 1:numEpochs
         dlYBatch = dlY_coarse(:,:,:,batchIdx);
 
         % Evaluate model gradients and loss using dlfeval
-        % Extract just the GLDAS channel (assumed to be channel 1) for the structural loss
-        dlGLDASBatch = dlXBatch(:,:,1,:);
+        % Extract the GLDAS channel (channel 2) for the structural loss
+        dlGLDASBatch = dlXBatch(:,:,2,:);
         [loss, gradients] = dlfeval(@custom_loss_function, dlnet, dlXBatch, dlYBatch, dlGLDASBatch);
 
         % Update network parameters using Adam optimizer
@@ -179,18 +186,17 @@ if canUseGPU
     downscaled_twsa = gather(downscaled_twsa);
 end
 
-% Post-hoc scale calibration (Two-parameter linear calibration)
-disp('  -> Applying two-parameter linear calibration to match GRACE mean and variance...');
-grace_twsa = grace_grid.twsa;
-grace_mean = mean(grace_twsa(:), 'omitnan');
-grace_std  = std(grace_twsa(:),  'omitnan');
-pred_mean  = mean(downscaled_twsa(:), 'omitnan');
-pred_std   = std(downscaled_twsa(:),  'omitnan');
-
-if pred_std > 1e-6
-    downscaled_twsa = (downscaled_twsa - pred_mean) .* (grace_std / pred_std) + grace_mean;
-else
-    downscaled_twsa = downscaled_twsa - pred_mean + grace_mean;
-end
+    % Physical Mass Conservation Calibration:
+    % Enforce that monthly spatial mean over the basin strictly matches coarse GRACE mass,
+    % while preserving the un-damped high-resolution spatial variance and gradients.
+    disp('  -> Enforcing basin-wide mass conservation with coarse GRACE...');
+    for t = 1:size(downscaled_twsa, 3)
+        g_slice = grace_grid.twsa(:,:,t);
+        d_slice = downscaled_twsa(:,:,t);
+        mean_offset = mean(g_slice(:), 'omitnan') - mean(d_slice(:), 'omitnan');
+        if ~isnan(mean_offset)
+            downscaled_twsa(:,:,t) = downscaled_twsa(:,:,t) + mean_offset;
+        end
+    end
 
 end
