@@ -1,17 +1,21 @@
 function [loss, gradients] = custom_loss_function(dlnet, dlX, dlY_coarse, dlGLDAS)
 % CUSTOM_LOSS_FUNCTION Computes the customized loss for spatial downscaling.
 % 
-% Loss components:
+% Physics-Informed Multi-Objective Loss Components:
 % 1. Mass Conservation Loss: Compares spatially averaged downscaled pixels 
 %    to the original coarse GRACE pixels.
-% 2. Structural Similarity Loss (SSIM-inspired / Gradient Loss): Matches spatial 
-%    gradients/features from fine-scale hydrological inputs (GLDAS) to the downscaled output.
+% 2. Structural/Gradient Fidelity Loss: Matches horizontal and vertical 
+%    spatial gradients between high-res predictors (GLDAS) and downscaled TWSA.
+% 3. Physical Aquifer Bounds Constraint: Penalizes unphysical groundwater/TWS
+%    anomalies exceeding regional storage thresholds (+-100 cm).
+% 4. Global Basin Amplitude Constraint: Enforces that regional mean mass
+%    anomaly per mini-batch strictly matches coarse GRACE mass anomaly.
 %
 % Inputs:
 %   dlnet      - The dlnetwork (CAE)
-%   dlX        - Input data (B, H, W, C), e.g. Coarse TWSA stacked with GLDAS vars
-%   dlY_coarse - Ground truth coarse GRACE TWSA (B, H, W, 1) to conserve mass
-%   dlGLDAS    - High-resolution hydrological variables for structural guidance (B, H, W, C)
+%   dlX        - Input data (H, W, C, B)
+%   dlY_coarse - Ground truth coarse GRACE TWSA (H, W, 1, B)
+%   dlGLDAS    - High-resolution hydrological variables for structural guidance (H, W, C, B)
 %
 % Outputs:
 %   loss       - Scalar dlarray containing the combined loss
@@ -21,54 +25,47 @@ function [loss, gradients] = custom_loss_function(dlnet, dlX, dlY_coarse, dlGLDA
     dlY_pred = forward(dlnet, dlX); % Downscaled High-Res TWSA
     
     % Crop dlY_pred to match the exact spatial dimensions of the input.
-    % Max pooling with 'same' padding followed by transposed convolution 
-    % can result in an output slightly larger than the original uneven input dimensions.
     [H, W, ~, ~] = size(dlGLDAS);
     dlY_pred = dlY_pred(1:H, 1:W, :, :);
     
     %% 1. Mass Conservation Loss (Coarse-scale fidelity)
-    % Average pooling with a stride matching the downscaling factor (e.g., 1 degree to 0.0625 degree = factor of 16)
-    % Assuming we want to conserve mass over roughly 1 degree boxes
     poolSize = 16;
-    % Since dlY_coarse might be interpolated, we simulate the "block average" of the high-res prediction
     dlY_pred_coarse = avgpool(dlY_pred, poolSize, 'Stride', poolSize, 'Padding', 'same');
     dlY_true_coarse = avgpool(dlY_coarse, poolSize, 'Stride', poolSize, 'Padding', 'same');
     
     loss_mass = mse(dlY_pred_coarse, dlY_true_coarse);
     
-    %% 2. Structural/Gradient Loss (Fine-scale fidelity)
-    % We want the spatial gradients (edges/patterns) of the predicted TWSA to 
-    % correlate with the spatial gradients of the GLDAS total water.
-    
-    % Approximate spatial gradients using finite differences
-    % Assuming dlGLDAS channel 1 is the total water equivalent
+    %% 2. Structural/Gradient Loss (Fine-scale texture and river channel fidelity)
     dlGLDAS_tot = dlGLDAS(:,:,1,:); 
     
-    % Gradient along X (Width -> Dimension 2)
-    gradX_pred = dlY_pred(:,2:end,:,:) - dlY_pred(:,1:end-1,:,:);
+    % Gradient along Width (Dimension 2)
+    gradX_pred  = dlY_pred(:,2:end,:,:) - dlY_pred(:,1:end-1,:,:);
     gradX_gldas = dlGLDAS_tot(:,2:end,:,:) - dlGLDAS_tot(:,1:end-1,:,:);
     
-    % Gradient along Y (Height -> Dimension 1)
-    gradY_pred = dlY_pred(2:end,:,:,:) - dlY_pred(1:end-1,:,:,:);
+    % Gradient along Height (Dimension 1)
+    gradY_pred  = dlY_pred(2:end,:,:,:) - dlY_pred(1:end-1,:,:,:);
     gradY_gldas = dlGLDAS_tot(2:end,:,:,:) - dlGLDAS_tot(1:end-1,:,:,:);
     
-    % We compute Mean Absolute Error (MAE) or L1 loss between gradients to enforce structural similarity
-    % Note: A scaling factor might be needed depending on relative magnitudes
     loss_gradX = l1loss(gradX_pred, gradX_gldas);
     loss_gradY = l1loss(gradY_pred, gradY_gldas);
-    
     loss_struct = loss_gradX + loss_gradY;
     
-    %% 3. Global Amplitude/Mass Constraint (Basin-average level)
-    % Enforce that the mean spatial prediction matches the mean spatial target per batch
+    %% 3. Physical Aquifer Bounds Constraint
+    % Unconfined alluvial aquifers in Lower Ganga Basin have maximum physical
+    % seasonal TWSA bounds within [-100 cm, +100 cm].
+    % Penalize unphysical spikes using a smooth soft barrier (quadratic penalty above 100 cm).
+    max_physical_bound = 100.0;
+    loss_bounds = mean(relu(abs(dlY_pred) - max_physical_bound).^2, 'all');
+    
+    %% 4. Global Basin Amplitude Constraint
     loss_amplitude = mse(mean(dlY_pred, [1, 2]), mean(dlY_coarse, [1, 2]));
     
-    %% Combine Losses
-    % Lambda weighting factors (hyperparameters to tune)
-    lambda_struct = 0.1; 
-    lambda_amp = 0.1;
+    %% 5. Combine Losses with Physics-Informed Weights
+    lambda_struct = 0.15; 
+    lambda_amp    = 0.10;
+    lambda_bounds = 0.05;
     
-    loss = loss_mass + lambda_struct * loss_struct + lambda_amp * loss_amplitude;
+    loss = loss_mass + lambda_struct * loss_struct + lambda_amp * loss_amplitude + lambda_bounds * loss_bounds;
     
     %% Compute Gradients
     gradients = dlgradient(loss, dlnet.Learnables);

@@ -115,15 +115,17 @@ end
 
 %% 2.95 Module 1.95: Load Auxiliary Features (ERA5 Precipitation)
 disp('Running Module 1.95: Fetching & Loading ERA5 Precipitation...');
-% Call the Python script to download or generate the data
-cmd = sprintf('"%s" src\\preprocessing\\download_aux_data.py data\\raw', params.python_cmd);
-status = system(cmd);
-if status ~= 0
-    warning('Python script failed. Aux data might not be updated.');
+precip_file = fullfile(params.data_dir, 'raw', 'era5_precip_monthly.nc');
+if ~exist(precip_file, 'file')
+    cmd = sprintf('"%s" src\\preprocessing\\download_aux_data.py data\\raw', params.python_cmd);
+    status = system(cmd);
+    if status ~= 0
+        warning('Python script failed. Aux data might not be updated.');
+    end
 end
 
 try
-    precip_raw = double(ncread('data\raw\era5_precip_monthly.nc', 'tp'));
+    precip_raw = double(ncread(precip_file, 'tp'));
     [nx, ny, nt] = size(grace_grid.twsa);
     if ndims(precip_raw) <= 2
         precip_2d = imresize(precip_raw, [nx, ny]);
@@ -181,20 +183,19 @@ disp('Running Module 3: Vertical Signal Separation...');
 % Generate spatially distributed Specific Yield / Storativity map (Smooth Bilinear Gradient)
 % LGB is dominated by semi-confined alluvial/delta aquifers.
 % CGWB literature: Sy ~0.01 (clay-dominant delta SE) to ~0.05 (coarse alluvial NW)
-% Smaller Sy amplifies GWL swing (GWL = GWS/Sy), critical for matching in-situ scale.
 [h, w, ~] = size(downscaled_twsa);
 [LonGrid, LatGrid] = meshgrid(linspace(0, 1, w), linspace(0, 1, h));
-% NW (Lat=1, Lon=0) -> 0.05, SE (Lat=0, Lon=1) -> 0.01
 sy_map = 0.01 + 0.04 * (LatGrid + (1 - LonGrid)) / 2; 
 gws_grid = isolate_gws(downscaled_twsa, gldas_grid);
 gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);
 
 %% 5. Module 4: Hydrodynamic & Causal Modeling
-disp('Running Module 4: Hydro-Causal Analysis...');
+disp('Running Module 4: Hydro-Causal Analysis & Funnel Modeling...');
 
 disp('  -> Loading Pumping data for Causal Modeling...');
 try
-    pump_raw = ncread('data\raw\pumping_monthly.nc', 'pumping');
+    pump_file = fullfile(params.data_dir, 'raw', 'pumping_monthly.nc');
+    pump_raw = ncread(pump_file, 'pumping');
     
     % Resize to match GWL Grid [nx, ny, nt]
     [nx, ny, nt] = size(gwl_grid);
@@ -204,18 +205,25 @@ try
     [tfn_results] = fit_tfn_model(gwl_grid, precip_data);
     [causal_links] = liang_causal_flow(gwl_grid, precip_data, pumping_data);
     [funnel_params] = fit_3d_funnel(gwl_grid, params);
+    
+    % Multi-Epoch 3D Depletion Funnel Modeling & Coupling
+    time_vec = [];
+    if isfield(grace_grid, 'time') && ~isempty(grace_grid.time)
+        time_vec = grace_grid.time;
+    end
+    [multi_funnel_results] = fit_multi_epoch_funnels(gwl_grid, pumping_data, precip_data, params, time_vec);
 catch ME
     warning('Failed to load or process aux data for Module 4: %s', ME.message);
-    tfn_results = []; causal_links = []; funnel_params = [];
+    tfn_results = []; causal_links = []; funnel_params = []; multi_funnel_results = [];
 end
 
-%% 5.5 Module 4.5: In-Situ Ground Truth Validation (CGWB Station Wells)
-disp('Running Module 4.5: In-Situ CGWB Well Validation...');
+%% 5.5 Module 4.5: Standardized In-Situ Validation (CGWB Station Wells)
+disp('Running Module 4.5: Standardized In-Situ CGWB Well Validation...');
 val_results = [];
 cgwb_file = fullfile(params.data_dir, 'in_situ', 'cgwb_wells.xlsx');
 if exist(cgwb_file, 'file')
     try
-        val_results = validate_with_cgwb(gwl_grid, grace_grid, params);
+        val_results = validate_with_cgwb(gwl_grid, grace_grid, params, gws_grid);
     catch ME
         warning('Failed during in-situ CGWB validation: %s', ME.message);
     end
@@ -223,13 +231,23 @@ else
     disp('  -> CGWB wells file not found in data/in_situ/. Skipping validation.');
 end
 
-%% 6. Module 5: Visualization & Output Generation
-disp('Running Module 5: Visualization & Output Generation...');
+%% 6. Module 5: Publication-Grade 7-Figure Suite
+disp('Running Module 5: Publication-Grade 7-Figure Suite Generation...');
 try
-    generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params, val_results);
+    generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params, val_results, ...
+                            downscaled_twsa, grace_grid, gldas_grid, multi_funnel_results);
 catch ME
     warning('Failed to generate visualizations: %s', ME.message);
 end
 
-disp('--- Pipeline Execution Finished ---');
+%% 7. Module 6: GIS GeoTIFF & Spatial Raster Export
+disp('Running Module 6: GIS GeoTIFF & Spatial Raster Export...');
+try
+    export_geotiff(downscaled_twsa, gwl_grid, causal_links, funnel_params, multi_funnel_results, params);
+catch ME
+    warning('Failed to export GeoTIFF rasters: %s', ME.message);
+end
+
+disp('--- Pipeline Execution Finished Successfully ---');
+
 

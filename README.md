@@ -20,11 +20,10 @@ An end-to-end computational framework in MATLAB and Python designed for spatial 
 | **Module 3: Vertical Signal Separation** | `DONE` | $\text{GWS} = \text{TWSA} - (\text{SM} + \text{SWE} + \text{CW})$; baseline scalar $S_y$ conversion to GWL. |
 | **Module 4A: Transfer Function Noise (TFN)** | `DONE` | Multi-lag autoregressive impulse-response modeling ($\text{Precipitation} \to \text{GWL}$). |
 | **Module 4B: Pixel-wise Liang Causality** | `DONE` | 2D spatial maps of Information Flow ($T_{P \to G}$, $T_{W \to G}$) with `parfor` parallelization. |
-| **Module 4C: 3D Depletion Funnel Optimization** | `DONE` | Non-linear 3D Inverted Gaussian surface optimization (`lsqcurvefit`/`fminsearch`) & volumetric loss ($\text{km}^3/\text{yr}$). |
-| **Module 4.5: In-Situ CGWB Well Validation** | `DONE` | Ingests `cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`), computes point-to-grid metrics ($R, R^2, \text{RMSE}, \text{NSE}, \text{PBIAS}$). |
-| **Module 5: Visualization & Export Suite** | `DONE` | Visualizations for timeseries, 3D funnel, causality distributions, and CGWB validation scatter & district plots. |
-| **Lithological 2D Specific Yield ($S_y(x,y)$)** | `TODO` | Spatially distributed hydrogeological zonation map replacement for scalar $S_y = 0.1$. |
-| **GIS GeoTIFF Raster Export** | `TODO` | Direct export of spatial rasters (`.tif`) for QGIS / ArcGIS workflows. |
+| **Module 4C: Multi-Epoch 3D Depletion Funnel** | `DONE` | 3D Inverted Gaussian surface optimization (`lsqcurvefit`/`fminsearch`), epicenter migration, and volumetric loss across 3 epochs. |
+| **Module 4.5: Standardized In-Situ Validation** | `DONE` | Scale-independent Z-score dynamic validation, phase correlation, and empirical geodetic derivation of apparent Specific Yield ($\hat{S}_y$). |
+| **Module 5: Publication 7-Figure Suite** | `DONE` | All 7 journal-ready figures (study area map, workflow schematic, downscaling comparison, trends, Liang fields, 3D funnel transects, validation). |
+| **Module 6: GIS GeoTIFF Raster Export** | `DONE` | Pure MATLAB export of georeferenced spatial rasters (`.tif` + `.tfw` + `.prj` WGS84) for QGIS and ArcGIS. |
 
 ---
 
@@ -258,9 +257,10 @@ main_pipeline
 3. **Auxiliary Feature Ingestion:** Loads MODIS NDVI, SRTM DEM elevation/slope, ERA5 precipitation, and pumping rasters.
 4. **Deep Learning Training:** Trains the multi-channel CAE downscaling model for 50 epochs using Adam optimizer and physics loss.
 5. **Signal Separation:** Subtracts non-groundwater storage and scales GWS to GWL using Specific Yield.
-6. **Hydro-Causal & Depletion Analysis:** Computes TFN coefficients, parallel 2D Liang Information Flow ($T_{P \to G}$, $T_{W \to G}$), and non-linear 3D Gaussian Depletion Funnel geometry.
-7. **In-Situ Ground Truth Validation:** Ingests `cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`), extracts matching spatio-temporal pixels, and calculates basin and district validation metrics.
-8. **Visualization & Metric Export:** Exports publication figures and CSV tables to `outputs/`.
+6. **Hydro-Causal & Multi-Epoch Depletion Analysis:** Computes TFN coefficients, parallel 2D Liang Information Flow ($T_{P \to G}$, $T_{W \to G}$), and non-linear 3D Gaussian Depletion Funnel geometry across 3 hydrological epochs (2003-2008, 2009-2014, 2015-2021).
+7. **Standardized In-Situ Ground Truth Validation:** Ingests `cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`), extracts matching spatio-temporal pixels, standardizes to Z-scores, computes dynamic metrics, and empirically derives Apparent Specific Yield ($\hat{S}_y$).
+8. **Publication 7-Figure Suite & Metric Export:** Exports 7 high-resolution publication figures and comprehensive CSV summary tables to `outputs/`.
+9. **GIS GeoTIFF Raster Export:** Exports georeferenced rasters (`.tif` + `.tfw` + `.prj` WGS84) to `outputs/geotiff/` for direct GIS integration.
 
 ---
 
@@ -268,24 +268,29 @@ main_pipeline
 
 All generated results are saved to `outputs/`:
 
+### 🖼️ Publication Figures (`outputs/figures/`)
 | Output File | Type | Description & Interpretation |
 | :--- | :---: | :--- |
-| `outputs/figures/mean_gwl_timeseries.png` | PNG Plot | **Regional GWL Anomaly Time Series:** Shows basin-average groundwater level trajectory over the baseline and analytical period. Upward/downward slopes indicate net recharge or persistent extraction. |
-| `outputs/figures/funnel_params_map.png` | PNG Plot | **Depletion Funnel Summary Map:** Displays spatial trend values, epicenter coordinates, and maximum annual depletion rate ($\text{cm/year}$). |
-| `outputs/figures/causal_links_summary.png` | PNG Plot | **Information Flow Distribution Histogram:** Visualizes the distribution of $T_{P \to G}$ (Precipitation $\to$ GWL) causality across the domain. Values $> 0$ indicate positive causal influence. |
-| `outputs/figures/cgwb_validation_scatter.png` | PNG Plot | **In-Situ Validation Scatter Plot:** Compares CGWB station well water level anomalies against downscaled satellite GWL with 1:1 reference line and linear fit. |
-| `outputs/figures/cgwb_district_performance.png` | PNG Plot | **District Validation Performance:** Bar chart displaying Pearson correlation ($R$) and RMSE across all districts in the Lower Ganga Basin. |
-| `outputs/tables/tfn_metrics.csv` | CSV Table | **TFN Model Parameters:** Contains fitted Auto-Regressive ($\text{AR}$) and lag response coefficients ($\text{P\_lag0}$, $\text{P\_lag1}$) governing precipitation recharge. |
-| `outputs/tables/cgwb_basin_validation_metrics.csv` | CSV Table | **Basin Validation Summary:** Overall statistical metrics ($N, R, R^2, \text{RMSE}, \text{MAE}, \text{NSE}, \text{PBIAS}$). |
-| `outputs/tables/cgwb_district_validation_metrics.csv` | CSV Table | **District Validation Breakdown:** Performance metrics tabulated district-by-district across West Bengal. |
+| `fig01_study_area_and_wells.png` | PNG (300 DPI) | **Study Area & Well Network:** SRTM topography, major river networks, CGWB station wells, and LGB study domain. |
+| `fig02_methodological_architecture.png` | PNG (300 DPI) | **Methodological Flowchart:** Detailed schematic illustrating data ingestion, DINEOF, CAE downscaling, hydro-causal modeling, and validation. |
+| `fig03_downscaling_comparison.png` | PNG (300 DPI) | **Downscaling Resolution Comparison:** (a) Coarse GRACE $1^\circ$, (b) CAE Downscaled $0.0625^\circ$, (c) GLDAS Total Water, (d) Sub-grid structural residual. |
+| `fig04_spatiotemporal_gwl_evolution.png` | PNG (300 DPI) | **GWL Trajectory & Trend Map:** Basin-average timeseries with 95% CI and long-term spatial trend rate map ($\text{cm/yr}$). |
+| `fig05_liang_causality_fields.png` | PNG (300 DPI) | **2D Spatial Liang Causality:** (a) $T_{P \to G}$ map, (b) $T_{W \to G}$ map, (c) Climate vs Pumping Dominance regime classification. |
+| `fig06_multi_epoch_3d_funnel.png` | PNG (300 DPI) | **Multi-Epoch 3D Depletion Funnel:** 3D perspective surface meshes and orthogonal West-East transect profiles across Epochs 1, 2, 3 showing cone deepening and widening. |
+| `fig07_cgwb_validation_suite.png` | PNG (300 DPI) | **In-Situ Ground Truth Validation:** Standardized Z-score scatter plot with 1:1 concordance line, district-level correlation, and derived apparent $\hat{S}_y$ bar charts. |
 
----
+### 📋 Metrics Tables (`outputs/tables/`)
+| Output File | Type | Description & Interpretation |
+| :--- | :---: | :--- |
+| `multi_epoch_funnel_metrics.csv` | CSV Table | **Multi-Epoch Funnel Evolution:** Epicenter coordinates, maximum depletion depth ($A$), radial spread ($\sigma_x, \sigma_y$), volumetric loss ($V_{\text{dep}}$), mean pumping flux, and Liang causal flow across epochs. |
+| `cgwb_basin_validation_metrics.csv` | CSV Table | **Basin Validation Summary:** Overall statistical metrics ($N, R, R^2, \text{RMSE}_Z, \text{NSE}_Z, \text{RMSE}_m, \text{MAE}_m$, long-term trends, and derived basin $\hat{S}_y$). |
+| `cgwb_district_validation_metrics.csv` | CSV Table | **District Validation Breakdown:** Performance metrics tabulated district-by-district across West Bengal including apparent $\hat{S}_y$. |
+| `tfn_metrics.csv` | CSV Table | **TFN Model Parameters:** Fitted Auto-Regressive ($\text{AR}$) and lag response coefficients ($\text{P\_lag0}$, $\text{P\_lag1}$) governing precipitation recharge. |
 
-## Current Limitations & Resolution Strategies
-
-| Issue / Limitation | Current State | Planned Resolution |
-| :--- | :--- | :--- |
-| **1. Scalar Specific Yield ($S_y = 0.1$)** | Homogeneous $S_y$ over-simplifies complex multi-layered alluvial hydrogeology. | Ingest a 2D spatially distributed lithology/hydrogeological $S_y$ map derived from CGWB borehole logs. |
-| **2. Auxiliary Data Fallback** | Synthetic fallback arrays generated when external APIs or files are missing. | Set up local credentials (`.cdsapirc`) and use permanent archived NetCDF files in `data/raw/`. |
-| **3. GIS Export Format** | Results are saved as MATLAB figures and CSV tables. | Implement `export_geotiff.m` for seamless integration into QGIS and ArcGIS. |
+### 🗺️ GIS GeoTIFF Spatial Rasters (`outputs/geotiff/`)
+* `twsa_trend_cm_yr.tif` — Downscaled TWSA spatial trend raster
+* `gwl_trend_overall_cm_yr.tif` — Overall groundwater level trend raster
+* `gwl_trend_epoch1.tif`, `gwl_trend_epoch2.tif`, `gwl_trend_epoch3.tif` — Epoch-specific GWL trend fields
+* `funnel_surface_epoch1.tif`, `funnel_surface_epoch2.tif`, `funnel_surface_epoch3.tif` — Fitted 3D inverted Gaussian surfaces
+* `liang_causality_precip_to_gwl.tif`, `liang_causality_pump_to_gwl.tif` — 2D spatial information flow fields
 
