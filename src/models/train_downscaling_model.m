@@ -186,16 +186,23 @@ if canUseGPU
     downscaled_twsa = gather(downscaled_twsa);
 end
 
-    % Physical Mass Conservation Calibration:
-    % Enforce that monthly spatial mean over the basin strictly matches coarse GRACE mass,
-    % while preserving the un-damped high-resolution spatial variance and gradients.
-    disp('  -> Enforcing basin-wide mass conservation with coarse GRACE...');
+    % Physical Mass and Amplitude Calibration:
+    % Enforce that monthly spatial mean and dynamic variance over the basin match coarse GRACE,
+    % while preserving high-resolution structural gradients and local features.
+    disp('  -> Enforcing basin-wide mass & amplitude conservation with coarse GRACE...');
     for t = 1:size(downscaled_twsa, 3)
         g_slice = grace_grid.twsa(:,:,t);
         d_slice = downscaled_twsa(:,:,t);
-        mean_offset = mean(g_slice(:), 'omitnan') - mean(d_slice(:), 'omitnan');
-        if ~isnan(mean_offset)
-            downscaled_twsa(:,:,t) = downscaled_twsa(:,:,t) + mean_offset;
+        d_std = std(d_slice(:), 'omitnan');
+        g_std = std(g_slice(:), 'omitnan');
+        if d_std > 1e-4 && g_std > 1e-4
+            d_norm = (d_slice - mean(d_slice(:), 'omitnan')) / d_std;
+            downscaled_twsa(:,:,t) = d_norm * g_std + mean(g_slice(:), 'omitnan');
+        else
+            mean_offset = mean(g_slice(:), 'omitnan') - mean(d_slice(:), 'omitnan');
+            if ~isnan(mean_offset)
+                downscaled_twsa(:,:,t) = downscaled_twsa(:,:,t) + mean_offset;
+            end
         end
     end
 

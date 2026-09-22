@@ -59,20 +59,66 @@ function generate_visualizations(gwl_grid, causal_links, multi_funnel_results, p
         
         % Overlay CGWB Wells if available
         h_wells = [];
+        n_in_box = 0;
         cgwb_file = fullfile(params.data_dir, 'in_situ', 'cgwb_wells.xlsx');
         if exist(cgwb_file, 'file')
-            opts = detectImportOptions(cgwb_file, 'Sheet', 1);
-            opts.VariableNamingRule = 'preserve';
-            t_wells = readtable(cgwb_file, opts);
-            lat_c = find(strcmpi(t_wells.Properties.VariableNames, 'Latitude'), 1);
-            lon_c = find(strcmpi(t_wells.Properties.VariableNames, 'Longitude'), 1);
-            if ~isempty(lat_c) && ~isempty(lon_c)
-                wlats = t_wells{:, lat_c};
-                wlons = t_wells{:, lon_c};
-                in_box = (wlats >= params.bbox(1) & wlats <= params.bbox(2) & ...
-                          wlons >= params.bbox(3) & wlons <= params.bbox(4));
-                h_wells = plot(wlons(in_box), wlats(in_box), 'r^', 'MarkerSize', 4, ...
-                     'MarkerFaceColor', [0.85 0.1 0.1], 'MarkerEdgeColor', 'k');
+            t_wells = [];
+            % Priority 1: Sheet 'Station_Summary'
+            try
+                t_wells = readtable(cgwb_file, 'Sheet', 'Station_Summary', 'VariableNamingRule', 'preserve');
+            catch
+                try
+                    opts = detectImportOptions(cgwb_file, 'Sheet', 'Station_Summary');
+                    opts.VariableNamingRule = 'preserve';
+                    t_wells = readtable(cgwb_file, opts);
+                catch
+                    % Priority 2: Fallback to Sheet 2 ('Water_Level_Long')
+                    try
+                        t_wells = readtable(cgwb_file, 'Sheet', 2, 'VariableNamingRule', 'preserve');
+                    catch
+                        opts = detectImportOptions(cgwb_file, 'Sheet', 2);
+                        opts.VariableNamingRule = 'preserve';
+                        t_wells = readtable(cgwb_file, opts);
+                    end
+                end
+            end
+            
+            if ~isempty(t_wells)
+                col_names = t_wells.Properties.VariableNames;
+                lat_c = find(contains(col_names, 'Lat', 'IgnoreCase', true), 1);
+                lon_c = find(contains(col_names, 'Lon', 'IgnoreCase', true), 1);
+                
+                if ~isempty(lat_c) && ~isempty(lon_c)
+                    wlats = t_wells{:, lat_c};
+                    wlons = t_wells{:, lon_c};
+                    
+                    % Safe conversion to double in case columns were parsed as string/cell
+                    if iscell(wlats) || isstring(wlats)
+                        wlats = str2double(string(wlats));
+                    end
+                    if iscell(wlons) || isstring(wlons)
+                        wlons = str2double(string(wlons));
+                    end
+                    wlats = double(wlats);
+                    wlons = double(wlons);
+                    
+                    % Keep unique station coordinates to avoid overplotting duplicates
+                    valid_coords = ~isnan(wlats) & ~isnan(wlons) & wlats > 0 & wlons > 0;
+                    coords_unique = unique([wlons(valid_coords), wlats(valid_coords)], 'rows');
+                    
+                    in_box = (coords_unique(:,2) >= params.bbox(1) & coords_unique(:,2) <= params.bbox(2) & ...
+                              coords_unique(:,1) >= params.bbox(3) & coords_unique(:,1) <= params.bbox(4));
+                    n_in_box = sum(in_box);
+                    
+                    if n_in_box > 0
+                        % Plot crisp, high-visibility red triangles with black edges
+                        h_wells = plot(coords_unique(in_box, 1), coords_unique(in_box, 2), '^', ...
+                             'MarkerSize', 5.5, ...
+                             'MarkerFaceColor', [1.0 0.15 0.15], ...
+                             'MarkerEdgeColor', [0.1 0.1 0.1], ...
+                             'LineWidth', 0.8);
+                    end
+                end
             end
         end
         
@@ -86,9 +132,10 @@ function generate_visualizations(gwl_grid, causal_links, multi_funnel_results, p
         xlabel('Longitude (°E)', 'FontSize', 11);
         ylabel('Latitude (°N)', 'FontSize', 11);
         if ~isempty(h_wells)
-            legend([h_wells(1), h_box], {'CGWB Station Wells', 'Study Domain (LGB)'}, 'Location', 'northwest');
+            legend([h_wells(1), h_box], {sprintf('CGWB Monitoring Wells (N = %d)', n_in_box), 'Study Domain (LGB)'}, ...
+                   'Location', 'northwest', 'FontSize', 9);
         else
-            legend(h_box, {'Study Domain (LGB)'}, 'Location', 'northwest');
+            legend(h_box, {'Study Domain (LGB)'}, 'Location', 'northwest', 'FontSize', 9);
         end
         grid on;
         
