@@ -1,4 +1,4 @@
-function export_geotiff(downscaled_twsa, gwl_grid, causal_links, funnel_results, multi_funnel_results, params)
+function export_geotiff(downscaled_twsa, gwl_grid, causal_links, multi_funnel_results, params)
 % EXPORT_GEOTIFF Exports all spatial modeling products as georeferenced GIS rasters
 % (.tif with ESRI .tfw worldfile and .prj WGS84 projection) and CF-compliant NetCDF
 % for direct visualization in QGIS, ArcGIS, and Google Earth.

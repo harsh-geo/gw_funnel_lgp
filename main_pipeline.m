@@ -201,12 +201,10 @@ try
     [nx, ny, nt] = size(gwl_grid);
     pumping_data = imresize3(pump_raw, [nx, ny, nt]);
     
-    % Execute Analysis Models
-    [tfn_results] = fit_tfn_model(gwl_grid, precip_data);
+    % Execute Hydro-Causal Modeling & Multi-Epoch Funnel Fitting
     [causal_links] = liang_causal_flow(gwl_grid, precip_data, pumping_data);
-    [funnel_params] = fit_3d_funnel(gwl_grid, params);
     
-    % Multi-Epoch 3D Depletion Funnel Modeling & Coupling
+    % Multi-Epoch 3D Depletion Funnel Modeling & Coupling (Epoch 1, 2, 3 & Overall)
     time_vec = [];
     if isfield(grace_grid, 'time') && ~isempty(grace_grid.time)
         time_vec = grace_grid.time;
@@ -214,7 +212,7 @@ try
     [multi_funnel_results] = fit_multi_epoch_funnels(gwl_grid, pumping_data, precip_data, params, time_vec);
 catch ME
     warning('Failed to load or process aux data for Module 4: %s', ME.message);
-    tfn_results = []; causal_links = []; funnel_params = []; multi_funnel_results = [];
+    causal_links = []; multi_funnel_results = [];
 end
 
 %% 5.5 Module 4.5: Standardized In-Situ Validation (CGWB Station Wells)
@@ -234,8 +232,8 @@ end
 %% 6. Module 5: Publication-Grade 7-Figure Suite
 disp('Running Module 5: Publication-Grade 7-Figure Suite Generation...');
 try
-    generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params, val_results, ...
-                            downscaled_twsa, grace_grid, gldas_grid, multi_funnel_results);
+    generate_visualizations(gwl_grid, causal_links, multi_funnel_results, params, val_results, ...
+                            downscaled_twsa, grace_grid, gldas_grid);
 catch ME
     warning('Failed to generate visualizations: %s', ME.message);
 end
@@ -243,7 +241,7 @@ end
 %% 7. Module 6: GIS GeoTIFF & Spatial Raster Export
 disp('Running Module 6: GIS GeoTIFF & Spatial Raster Export...');
 try
-    export_geotiff(downscaled_twsa, gwl_grid, causal_links, funnel_params, multi_funnel_results, params);
+    export_geotiff(downscaled_twsa, gwl_grid, causal_links, multi_funnel_results, params);
 catch ME
     warning('Failed to export GeoTIFF rasters: %s', ME.message);
 end

@@ -1,5 +1,5 @@
-function generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_params, params, val_results, downscaled_twsa, grace_grid, gldas_grid, multi_funnel_results)
-% GENERATE_VISUALIZATIONS Publication-Ready 7-Figure Suite and Legacy Plots
+function generate_visualizations(gwl_grid, causal_links, multi_funnel_results, params, val_results, downscaled_twsa, grace_grid, gldas_grid)
+% GENERATE_VISUALIZATIONS Publication-Ready 7-Figure Suite
 % Generates all high-resolution figures for peer-reviewed journal submission.
 %
 % Figure Suite:
@@ -13,11 +13,10 @@ function generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_par
 
     disp('=== Starting Publication-Grade Visualization Suite (7 Figures) ===');
 
-    if nargin < 6, val_results = []; end
-    if nargin < 7, downscaled_twsa = gwl_grid; end
-    if nargin < 8, grace_grid = struct(); end
-    if nargin < 9, gldas_grid = struct(); end
-    if nargin < 10, multi_funnel_results = struct(); end
+    if nargin < 5, val_results = []; end
+    if nargin < 6, downscaled_twsa = gwl_grid; end
+    if nargin < 7, grace_grid = struct(); end
+    if nargin < 8, gldas_grid = struct(); end
 
     fig_dir = fullfile(params.out_dir, 'figures');
     tab_dir = fullfile(params.out_dir, 'tables');
@@ -429,44 +428,6 @@ function generate_visualizations(gwl_grid, tfn_results, causal_links, funnel_par
         close(f7);
     catch ME
         warning('Failed Fig 7: %s', ME.message);
-    end
-
-    %% =========================================================================
-    %% Save Legacy Plots for Full Backwards Compatibility
-    %% =========================================================================
-    disp('    - Exporting legacy summary plots for workflow compatibility...');
-    try
-        % Legacy 1: mean_gwl_timeseries.png
-        f_leg1 = figure('Visible', 'off');
-        plot(t_vec, squeeze(mean(gwl_grid, [1, 2], 'omitnan')), 'b-', 'LineWidth', 1.8);
-        title('Regional Mean Groundwater Level Anomaly (LGB)');
-        xlabel('Year'); ylabel('GWL Anomaly (cm)'); grid on;
-        saveas(f_leg1, fullfile(fig_dir, 'mean_gwl_timeseries.png'));
-        close(f_leg1);
-        
-        % Legacy 2: causal_links_summary.png
-        if isstruct(causal_links) && isfield(causal_links, 'T21_precip')
-            f_leg2 = figure('Visible', 'off');
-            histogram(causal_links.T21_precip(:), 40, 'FaceColor', [0.2 0.6 0.8]);
-            title('Distribution of Information Flow (Precipitation \rightarrow GWL)');
-            xlabel('Information Flow (nats/month)'); ylabel('Frequency'); grid on;
-            saveas(f_leg2, fullfile(fig_dir, 'causal_links_summary.png'));
-            close(f_leg2);
-        end
-        
-        % Legacy 3: funnel_params_map.png
-        f_leg3 = figure('Visible', 'off');
-        clf; axis off;
-        if isstruct(funnel_params) && isfield(funnel_params, 'max_depletion_rate')
-            text(0.5, 0.5, sprintf('3D Depletion Funnel Parameters:\nEpicenter: (%.3f°E, %.3f°N)\nMax Depletion: %.2f cm/yr\nSpread: \\sigma_x=%.1f km, \\sigma_y=%.1f km\nVolumetric Loss: %.4f km^3/yr', ...
-                 funnel_params.center_lon, funnel_params.center_lat, funnel_params.max_depletion_rate, ...
-                 funnel_params.sigma_x, funnel_params.sigma_y, funnel_params.volumetric_loss_km3_yr), ...
-                 'HorizontalAlignment', 'center', 'FontSize', 12);
-        end
-        title('3D Inverted Gaussian Depletion Funnel Summary');
-        saveas(f_leg3, fullfile(fig_dir, 'funnel_params_map.png'));
-        close(f_leg3);
-    catch
     end
 
     disp('=== All 7 Publication Figures Successfully Generated! ===');

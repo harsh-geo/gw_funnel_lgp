@@ -107,19 +107,17 @@ The pipeline orchestrates six core processing stages:
   $$\text{GWL}(x,y,t) = \frac{\text{GWS}(x,y,t)}{S_y(x,y)}$$
 
 ### 4. Hydro-Causal & Depletion Modeling (`src/analysis/`)
-* **Transfer Function Noise (TFN) ([`fit_tfn_model.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/fit_tfn_model.m))**: Quantifies precipitation-recharge impulse response:
-  $$\text{GWL}(t) = a \cdot \text{GWL}(t-1) + b \cdot P(t) + c \cdot P(t-1) + \epsilon(t)$$
-* **Pixel-wise Liang-Kleeman Information Flow ([`liang_causal_flow.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/liang_causal_flow.m))**: Computes 2D spatial maps of unidirectional causality ($T_{P \to G}$ and $T_{W \to G}$) across all grid cells using `parfor`:
+* **Pixel-wise Liang-Kleeman Information Flow ([`liang_causal_flow.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/liang_causal_flow.m))**: Computes 2D spatial maps of unidirectional causality ($T_{P \to G}$ and $T_{W \to G}$) across all grid cells:
   $$T_{2 \to 1} = \frac{C_{11} C_{12} C_{2,d1} - C_{12}^2 C_{1,d1}}{C_{11}^2 C_{22} - C_{11} C_{12}^2}$$
-* **3D Inverted Gaussian Depletion Funnel ([`fit_3d_funnel.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/fit_3d_funnel.m))**: Fits a non-linear 3D Gaussian surface to spatial GWL trend rates ($\beta(x,y)$) to estimate funnel epicenter $(x_0, y_0)$, drawdown depth $A$ ($\text{cm/yr}$), radial spread ($\sigma_x, \sigma_y$), and annual volumetric loss $V_{\text{dep}}$ ($\text{km}^3/\text{yr}$):
+* **Multi-Epoch 3D Inverted Gaussian Depletion Funnel ([`fit_multi_epoch_funnels.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/fit_multi_epoch_funnels.m))**: Fits non-linear 3D Gaussian surfaces to spatial GWL trend rates across distinct hydrological sub-periods (Epoch 1: 2003–2008, Epoch 2: 2009–2014, Epoch 3: 2015–2021, and Overall secular period) to quantify funnel epicenter $(x_0, y_0)$, drawdown depth $A$ ($\text{cm/yr}$), radial spread ($\sigma_x, \sigma_y$), annual volumetric loss $V_{\text{dep}}$ ($\text{km}^3/\text{yr}$), and coupled Liang causal flows:
   $$f(x, y) = -A \cdot \exp\left( - \left[ \frac{(x - x_0)^2}{2\sigma_x^2} + \frac{(y - y_0)^2}{2\sigma_y^2} \right] \right) + Z_0$$
 
 ### 5. In-Situ Ground Truth Validation (`src/analysis/`)
-* **CGWB Observation Well Validation ([`validate_with_cgwb.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/validate_with_cgwb.m))**:
+* **Standardized CGWB Observation Well Validation ([`validate_with_cgwb.m`](file:///c:/SILIKA/GW_Funnel/code/src/analysis/validate_with_cgwb.m))**:
   * Ingests 16,000+ observational records from `data/in_situ/cgwb_wells.xlsx` (Sheet 2: `Water_Level_Long`).
-  * Converts station water depth (`WL_mbgl` in metres below ground level) to groundwater level anomalies $\Delta \text{GWL} = -(\text{WL\_mbgl} - \overline{\text{WL\_mbgl}})$.
-  * Spatiotemporally matches station coordinates and timestamps with downscaled satellite GWL grids.
-  * Calculates statistical metrics: Pearson Correlation ($R$), Coefficient of Determination ($R^2$), Root Mean Square Error ($\text{RMSE}$ in meters), Nash-Sutcliffe Model Efficiency ($\text{NSE}$), and Percent Bias ($\text{PBIAS}$).
+  * Converts station water depth (`WL_mbgl`) to elevation anomalies $\Delta H = -(\text{WL} - \overline{\text{WL}})$.
+  * Evaluates scale-independent standardized dynamic anomalies ($Z$-score) across collocated observation pairs.
+  * Derives empirical geodetic apparent Specific Yield ($\hat{S}_y = \text{trend}(\text{GWS}) / \text{trend}(\Delta H)$) per district.
 
 ---
 
@@ -128,7 +126,7 @@ The pipeline orchestrates six core processing stages:
 ```
 GW_Funnel/code/
 ├── main_pipeline.m               # Master orchestrator script
-├── setup_project_directories.m   # Initializes data/ and outputs/ scaffolding
+├── setup_project_directories.m   # Scaffolding initializer
 ├── download_gldas.py             # Downloader script for GLDAS NC files
 ├── process_gldas.sh              # Preprocessing shell script for GLDAS
 ├── download_modis.py             # Downloader script for MODIS NDVI HDF files
@@ -140,8 +138,9 @@ GW_Funnel/code/
 │   ├── processed/                # Preprocessed intermediate rasters
 │   └── in_situ/                  # CGWB observational well records (cgwb_wells.xlsx)
 ├── outputs/                      # Generated results
-│   ├── figures/                  # Plots (mean_gwl_timeseries, funnel_params_map, causal_links, cgwb_validation)
-│   └── tables/                   # Summary tables (tfn_metrics.csv, cgwb_basin_validation, cgwb_district_validation)
+│   ├── figures/                  # 7 Publication figures (fig01 to fig07, 300 DPI)
+│   ├── tables/                   # Summary tables (multi_epoch_funnel, cgwb_basin, cgwb_district)
+│   └── geotiff/                  # Georeferenced GIS rasters (.tif, .tfw, .prj)
 ├── src/                          # Modular source code
 │   ├── preprocessing/
 │   │   ├── ingest_and_regrid.m
@@ -156,12 +155,12 @@ GW_Funnel/code/
 │   │   ├── isolate_gws.m
 │   │   └── convert_gws_to_gwl.m
 │   ├── analysis/
-│   │   ├── fit_tfn_model.m
 │   │   ├── liang_causal_flow.m
-│   │   ├── fit_3d_funnel.m
-│   │   └── validate_with_cgwb.m  # In-situ CGWB station well validation module
+│   │   ├── fit_multi_epoch_funnels.m
+│   │   └── validate_with_cgwb.m
 │   └── visualization/
-│       └── generate_visualizations.m
+│       ├── generate_visualizations.m
+│       └── export_geotiff.m
 ├── README.md                     # Pipeline documentation & user guide
 └── IMPROVE.md                    # Publication readiness & enhancement roadmap
 ```
