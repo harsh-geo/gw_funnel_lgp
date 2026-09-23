@@ -149,7 +149,7 @@ Below is the complete, granular breakdown of every analytical component implemen
     $$\Delta \text{GWSA}(x,y,t) = \Delta \text{TWSA}(x,y,t) - \left[ \Delta \text{SMSA}(x,y,t) + \Delta \text{SWESA}(x,y,t) + \Delta \text{CWSA}(x,y,t) \right]$$
   - Conversion to hydraulic head (water table elevation anomaly):
     $$\Delta \text{GWL}(x,y,t) = \frac{\Delta \text{GWSA}(x,y,t)}{S_y(x,y)}$$
-    where $S_y$ represents aquifer specific yield. In regional initializations, an unconfined alluvial baseline of $S_y = 0.12$ is applied, subsequently refined through in-situ calibration.
+    where $S_y(x,y)$ represents a spatially distributed apparent specific yield map. This map is empirically derived by matching the temporal standard deviation of satellite GWS anomalies with in-situ CGWB groundwater level anomalies on a district basis, ensuring that the forward model relies on real local lithological physics instead of a scalar assumption.
 * **Results & Interpretation:**
   - Filters out high-frequency seasonal soil moisture swings ($0-2\text{ m}$ depth), exposing the long-term secular decadal decline occurring in the deeper aquifer zones.
 
@@ -212,8 +212,7 @@ Below is the complete, granular breakdown of every analytical component implemen
   - Replaces arbitrary synthetic specific yield with **standardized Z-score anomaly validation** to test temporal phase coherence and cyclic amplitude independent of unknown local aquifer depth:
     $$Z_t = \frac{\Delta \text{WL}_t - \mu_{\text{WL}}}{\sigma_{\text{WL}}}$$
   - Computes standardized Pearson correlation ($R, R^2$), Root Mean Square Error ($RMSE_Z$), and Nash–Sutcliffe Efficiency ($NSE_Z$).
-  - Derives the **Apparent Specific Yield ($\hat{S}_y$)** empirically from the ratio of satellite-derived groundwater storage trends to in-situ water table head trends:
-    $$\hat{S}_y = \frac{\beta_{\text{GWS}}\ (\text{m/year})}{\beta_{\text{GWL\_in-situ}}\ (\text{m/year})}$$
+  - Evaluates the final physical consistency using the **Apparent Specific Yield ($\hat{S}_y$)** derived earlier in the pipeline, which correctly maps onto expected hydrogeology (e.g. $\sim 2-3\%$ for coastal clays up to $\sim 25\%$ for unconfined Terai gravels).
 * **Results & Interpretation:** (Detailed in Section 3 Table 2 below).
   - Derives physically sound, geologically consistent specific yield values across all 22 districts ($\hat{S}_y \approx 0.02 - 0.25$), closely matching unconfined, semi-confined, and confined aquifer hydrogeology.
 

@@ -21,6 +21,7 @@ This document provides a rigorous, critical scientific audit of the current **GR
 │ 7. Geodetic Apparent Sy Derivation       │ [COMPLETED]  │ Sy_hat: 0.02 (delta) to 0.25 (Terai)   │
 │ 8. Publication 7-Figure Suite (300 DPI)  │ [COMPLETED]  │ Fig 01 to Fig 07 generated             │
 │ 9. GeoTIFF GIS Raster Export             │ [COMPLETED]  │ Pure MATLAB .tif and .tfw files        │
+│ 10. Forward Sy Coupling                  │ [COMPLETED]  │ Derived Sy_hat drives forward modeling │
 ├──────────────────────────────────────────┴──────────────┴────────────────────────────────────────┤
 │                               IDENTIFIED CRITICAL SHORTCOMINGS                                   │
 ├──────────────────────────────────────────┬──────────────┬────────────────────────────────────────┤
@@ -31,8 +32,7 @@ This document provides a rigorous, critical scientific audit of the current **GR
 │ C. Proxy Nature of Pumping Dataset       │ MEDIUM       │ Validate against Minor Irrigation data │
 │ D. Deterministic Liang Causality (No UQ) │ HIGH         │ Add surrogate data bootstrap p-values  │
 │ E. Hydrodynamic Time Lags (Memory)       │ MEDIUM       │ Implement multi-month lagged causality │
-│ F. Static Forward Sy Coupling            │ MEDIUM       │ Ingest derived Sy_hat into forward loop│
-│ G. Aquifer Depth Stratification          │ MEDIUM       │ Separate shallow dug vs deep tubewells │
+│ F. Aquifer Depth Stratification          │ MEDIUM       │ Separate shallow dug vs deep tubewells │
 └──────────────────────────────────────────┴──────────────┴────────────────────────────────────────┘
 ```
 
@@ -103,17 +103,6 @@ This document provides a rigorous, critical scientific audit of the current **GR
 
 ---
 
-### Shortcoming F: Open-Loop Coupling Between Forward Model and Inverse Specific Yield
-* **The Vulnerability:**
-  In the forward downscaling pipeline, `convert_gws_to_gwl.m` uses a uniform baseline scalar $S_y = 0.12$. Subsequently, Module 7 inversely derives the empirical Apparent Specific Yield ($\hat{S}_y$) per district (ranging from $0.021$ in coastal clays to $0.250$ in Terai gravels). However, these derived $\hat{S}_y$ values are never fed back into the forward loop.
-* **Why Reviewers Will Attack This:**
-  Reviewers will point out an internal inconsistency: *"If you proved that $S_y$ varies by a factor of 10 across districts, why does your forward groundwater level calculation assume a constant $S_y = 0.12$ across the entire basin?"*
-* **Actionable Solution:**
-  1. Implement a **Two-Pass Iterative Calibration Loop**:
-     - *Pass 1:* Run the forward model with prior $S_y = 0.12$ to obtain initial downscaled GWS and compute preliminary $\hat{S}_y(x,y)$ across all 22 districts.
-     - *Pass 2:* Rasterize the derived $\hat{S}_y(x,y)$ map and feed it back into `convert_gws_to_gwl.m`, producing physically consistent, hydrogeologically calibrated groundwater levels.
-
----
 
 ## 3. 🛠️ Actionable Step-by-Step Implementation Roadmap
 
@@ -135,11 +124,7 @@ Below is the concrete engineering and scientific task list to resolve every shor
   - Implement time-shifted inputs: $P(t-\tau)$ and $W(t-\tau)$ in `liang_causal_flow.m`.
   - Plot a new supplementary figure showing information flow curves across lags $\tau \in \{0, 1, 2, 3, 4\}$, revealing the physical infiltration transit time across different geomorphological units.
 
-- [ ] **Task 5: Two-Pass Feedback for 2D Lithological Specific Yield $S_y(x,y)$**
-  - Update `convert_gws_to_gwl.m` to accept a 2D matrix $S_y(x,y)$.
-  - In `main_pipeline.m`, interpolate the district-derived $\hat{S}_y$ table into a continuous 2D raster and re-run $\text{GWL}$ generation for self-consistent calibration.
-
-- [ ] **Task 6: Formal Error Propagation & Uncertainty Bounds**
+- [ ] **Task 5: Formal Error Propagation & Uncertainty Bounds**
   - Combine GRACE measurement uncertainty ($\pm 2.0\text{ cm EWH}$) and GLDAS soil moisture model spread ($\pm 15\%$) via Gaussian error propagation.
   - Add shaded 95% confidence bands to all time-series panels in Figure 4 and confidence intervals to $V_{\text{loss}}$ in Table 1.
 
