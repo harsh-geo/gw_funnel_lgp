@@ -180,13 +180,11 @@ dl_model = build_downscaling_model(inputSize);
 
 %% 4. Module 3: Signal Separation & Conversion
 disp('Running Module 3: Vertical Signal Separation...');
-% Generate spatially distributed Specific Yield / Storativity map (Smooth Bilinear Gradient)
-% LGB is dominated by semi-confined alluvial/delta aquifers.
-% CGWB literature: Sy ~0.01 (clay-dominant delta SE) to ~0.05 (coarse alluvial NW)
-[h, w, ~] = size(downscaled_twsa);
-[LonGrid, LatGrid] = meshgrid(linspace(0, 1, w), linspace(0, 1, h));
-sy_map = 0.01 + 0.04 * (LatGrid + (1 - LonGrid)) / 2; 
 gws_grid = isolate_gws(downscaled_twsa, gldas_grid);
+
+% Generate spatially distributed Specific Yield (Sy) map using CGWB in-situ data
+sy_map = estimate_specific_yield(gws_grid, grace_grid, params);
+
 gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);
 
 %% 5. Module 4: Hydrodynamic & Causal Modeling
