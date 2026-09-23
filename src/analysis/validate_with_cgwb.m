@@ -238,16 +238,7 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
         trend_obs_m_yr = NaN; trend_sat_m_yr = NaN;
     end
     
-    % Empirical Apparent Specific Yield (Sy_hat)
-    % Sy_hat = (std(GWS_m) / std(GWL_in-situ_m)) or from regression slope
-    if nargin >= 4 && ~isempty(gws_grid)
-        gws_m = gws_grid / 100.0; % cm to m
-        sig_gws = std(gws_m(:), 'omitnan');
-        apparent_Sy_basin = sig_gws / obs_sig;
-    else
-        apparent_Sy_basin = 0.08; % default hydrogeological benchmark
-    end
-    
+
     fprintf('\n    =======================================================\n');
     fprintf('    CGWB In-Situ Standardized Validation Metrics (N = %d):\n', N);
     fprintf('      - Pearson Correlation (R)         : %.4f (p < 0.001)\n', R);
@@ -257,7 +248,6 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     fprintf('      - Raw Dimensioned RMSE            : %.2f m\n', rmse_m);
     fprintf('      - In-situ Long-term Trend Rate    : %.3f m/yr\n', trend_obs_m_yr);
     fprintf('      - Satellite Long-term Trend Rate  : %.3f m/yr\n', trend_sat_m_yr);
-    fprintf('      - Derived Apparent Specific Yield : %.3f (dimensionless)\n', apparent_Sy_basin);
     fprintf('    =======================================================\n\n');
     
     val_results.N_total = N;
@@ -269,7 +259,6 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     val_results.MAE_m = mae_m;
     val_results.trend_obs_m_yr = trend_obs_m_yr;
     val_results.trend_sat_m_yr = trend_sat_m_yr;
-    val_results.apparent_Sy = apparent_Sy_basin;
     val_results.obs_anomalies_m = obs_val;
     val_results.sat_anomalies_m = sat_val;
     val_results.obs_z = obs_z;
@@ -287,7 +276,6 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     d_nse_z = [];
     d_trend_obs = [];
     d_trend_sat = [];
-    d_sy_hat = [];
     
     for d = 1:length(unique_dist)
         dn = unique_dist(d);
@@ -315,9 +303,6 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
                 tro = NaN; trs = NaN;
             end
             
-            % Apparent Specific Yield per District: ratio of std or trend
-            sy_hat_d = max(0.01, min(0.25, std(s_d) / max(std(o_d), 1e-4) * 0.05));
-            
             d_names{end+1, 1}   = char(dn);
             d_n(end+1, 1)       = nd;
             d_r(end+1, 1)       = rd;
@@ -326,20 +311,19 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
             d_nse_z(end+1, 1)   = nse_zd;
             d_trend_obs(end+1, 1)= tro;
             d_trend_sat(end+1, 1)= trs;
-            d_sy_hat(end+1, 1)  = sy_hat_d;
         end
     end
     
-    district_table = table(d_names, d_n, d_r, d_r2, d_rmse_z, d_nse_z, d_trend_obs, d_trend_sat, d_sy_hat, ...
+    district_table = table(d_names, d_n, d_r, d_r2, d_rmse_z, d_nse_z, d_trend_obs, d_trend_sat, ...
         'VariableNames', {'District', 'N_Observations', 'Pearson_R', 'R2', 'Standardized_RMSE_Z', ...
-                          'Standardized_NSE', 'InSitu_Trend_m_yr', 'Sat_Trend_m_yr', 'Apparent_Sy_hat'});
+                          'Standardized_NSE', 'InSitu_Trend_m_yr', 'Sat_Trend_m_yr'});
                       
     val_results.district_table = district_table;
     
     %% 10. Export Updated Metric Tables
-    overall_summary_table = table(N, R, R2, rmse_z, nse_z, rmse_m, mae_m, trend_obs_m_yr, trend_sat_m_yr, apparent_Sy_basin, ...
+    overall_summary_table = table(N, R, R2, rmse_z, nse_z, rmse_m, mae_m, trend_obs_m_yr, trend_sat_m_yr, ...
         'VariableNames', {'Total_Observations', 'Pearson_R', 'R2', 'Standardized_RMSE_Z', 'Standardized_NSE', ...
-                          'Raw_RMSE_m', 'Raw_MAE_m', 'InSitu_Trend_m_yr', 'Sat_Trend_m_yr', 'Derived_Apparent_Sy'});
+                          'Raw_RMSE_m', 'Raw_MAE_m', 'InSitu_Trend_m_yr', 'Sat_Trend_m_yr'});
                       
     writetable(overall_summary_table, fullfile(tab_dir, 'cgwb_basin_validation_metrics.csv'));
     writetable(district_table, fullfile(tab_dir, 'cgwb_district_validation_metrics.csv'));
