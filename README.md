@@ -65,7 +65,8 @@ The pipeline orchestrates six core processing stages:
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ Module 3: Vertical Signal Separation & GWL Conversion                       │
 │  - GWS = TWSA - (Soil Moisture + SWE + Canopy Water)                        │
-│  - GWL = GWS / Specific Yield (Sy)                                          │
+│  - Sy(x,y) = std(GWS) / std(GWL_in_situ) [Empirically derived 2D map]       │
+│  - GWL = GWS / Sy(x,y)                                                      │
 └──────────────────────────────────────┬──────────────────────────────────────┘
                                        │
                                        ▼
@@ -103,6 +104,8 @@ The pipeline orchestrates six core processing stages:
 ### 3. Vertical Signal Separation (`src/separation/`)
 * **Groundwater Storage Isolation ([`isolate_gws.m`](file:///c:/SILIKA/GW_Funnel/code/src/separation/isolate_gws.m))**:
   $$\text{GWS}(x,y,t) = \text{TWSA}_{\text{downscaled}}(x,y,t) - \left[ \text{SM}(x,y,t) + \text{SWE}(x,y,t) + \text{CW}(x,y,t) \right]$$
+* **Specific Yield Estimation ([`estimate_specific_yield.m`](file:///c:/SILIKA/GW_Funnel/code/src/separation/estimate_specific_yield.m))**:
+  Derives 2D apparent specific yield map $S_y(x,y)$ by comparing the standard deviation of GWS and CGWB in-situ GWL anomalies per district, interpolated spatially.
 * **GWL Conversion ([`convert_gws_to_gwl.m`](file:///c:/SILIKA/GW_Funnel/code/src/separation/convert_gws_to_gwl.m))**:
   $$\text{GWL}(x,y,t) = \frac{\text{GWS}(x,y,t)}{S_y(x,y)}$$
 
@@ -153,6 +156,7 @@ GW_Funnel/code/
 │   │   └── custom_loss_function.m
 │   ├── separation/
 │   │   ├── isolate_gws.m
+│   │   ├── estimate_specific_yield.m
 │   │   └── convert_gws_to_gwl.m
 │   ├── analysis/
 │   │   ├── liang_causal_flow.m
@@ -176,6 +180,7 @@ GW_Funnel/code/
 - [x] **Multi-Channel CAE Architecture:** Dynamic support for 1-to-6 predictor channels in deep learning spatial downscaling.
 - [x] **Physics-Informed Loss Function:** Sub-grid regional mass conservation combined with horizontal/vertical spatial gradient matching.
 - [x] **Vertical Signal Decomposition:** Extraction of GWS from downscaled TWSA by removing SM, SWE, and CW.
+- [x] **Spatially Distributed Specific Yield ($S_y(x,y)$):** Empirically derived 2D $S_y$ map by comparing satellite GWS anomalies with in-situ GWL anomalies on a district basis, then interpolating to a continuous surface.
 - [x] **TFN Hydrological Modeling:** Transfer Function Noise precipitation-recharge impulse response parameter estimation.
 - [x] **Pixel-wise 2D Liang-Kleeman Information Flow:** Parallelized spatial causality mapping ($T_{P \to G}$, $T_{W \to G}$).
 - [x] **Non-linear 3D Gaussian Depletion Funnel Modeling:** Objective optimization of funnel epicenter, lateral radii ($\sigma_x, \sigma_y$), drawdown rate ($A$), and volumetric loss rate ($V_{\text{dep}}$ in $\text{km}^3/\text{yr}$).
@@ -186,8 +191,6 @@ GW_Funnel/code/
 
 ## What is Left to Do (Remaining Work)
 
-- [ ] **Spatially Distributed Specific Yield ($S_y(x,y)$):**
-  - Replace the scalar $S_y = 0.1$ default with a 2D hydrogeological/lithological raster map ($0.03 - 0.18$) matching West Bengal aquifer formations.
 - [ ] **Advanced Loss Functions in CAE (`custom_loss_function.m`):**
   - Add Structural Similarity Index Measure (SSIM) and unphysical GWL bounds penalty terms.
 - [ ] **GIS Raster Export (`src/visualization/export_geotiff.m`):**
