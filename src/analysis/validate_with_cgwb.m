@@ -223,33 +223,44 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     if obs_sig == 0 || isnan(obs_sig), obs_sig = 1; end
     if sat_sig == 0 || isnan(sat_sig), sat_sig = 1; end
     
-    obs_z = (obs_val - obs_mu) / obs_sig;
-    sat_z = (sat_val - sat_mu) / sat_sig;
-    
-    % Pearson Correlation (identical for raw and Z-scores)
-    R_mat = corrcoef(obs_val, sat_val);
-    R = R_mat(1,2);
-    R2 = R^2;
-    
-    % Standardized Dynamic Metrics
-    rmse_z = sqrt(mean((sat_z - obs_z).^2));
-    mae_z  = mean(abs(sat_z - obs_z));
-    nse_z  = 1 - (sum((obs_z - sat_z).^2) / max(sum(obs_z.^2), 1e-6));
-    
-    % Raw Scale Metrics (m)
-    rmse_m = sqrt(mean((sat_val - obs_val).^2));
-    mae_m  = mean(abs(sat_val - obs_val));
-    
-    % Long-term Linear Trend Consistency across basin
+    % =================================================================
+    % 1. GLOBAL DETRENDING & METRICS
+    % =================================================================
     t_span = year_val - min(year_val);
+    
+    % Calculate global trends
     if length(unique(t_span)) > 2
         p_obs = polyfit(t_span, obs_val, 1);
         p_sat = polyfit(t_span, sat_val, 1);
         trend_obs_m_yr = p_obs(1);
         trend_sat_m_yr = p_sat(1);
+        
+        % DETREND the global time series
+        obs_detrended = obs_val - polyval(p_obs, t_span);
+        sat_detrended = sat_val - polyval(p_sat, t_span);
     else
-        trend_obs_m_yr = NaN; trend_sat_m_yr = NaN;
+        trend_obs_m_yr = NaN;
+        trend_sat_m_yr = NaN;
+        obs_detrended = obs_val;
+        sat_detrended = sat_val;
     end
+    
+    % Standardize detrended values (Z-scores)
+    obs_z = (obs_detrended - mean(obs_detrended, 'omitnan')) ./ max(std(obs_detrended, 'omitnan'), 1e-4);
+    sat_z = (sat_detrended - mean(sat_detrended, 'omitnan')) ./ max(std(sat_detrended, 'omitnan'), 1e-4);
+    
+    % Calculate Detrended Correlation (R) and R2
+    R_mat = corrcoef(obs_detrended, sat_detrended);
+    R = R_mat(1,2);
+    R2 = R^2;
+    
+    % Standardized Detrended Dynamic Metrics
+    rmse_z = sqrt(mean((sat_z - obs_z).^2));
+    nse_z  = 1 - (sum((obs_z - sat_z).^2) / max(sum(obs_z.^2), 1e-6));
+    
+    % Raw Scale Metrics (m) - Keeps raw error for absolute scale
+    rmse_m = sqrt(mean((sat_val - obs_val).^2));
+    mae_m  = mean(abs(sat_val - obs_val));
     
 
     fprintf('\n    =======================================================\n');
@@ -304,22 +315,30 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
             g_d = gws_val(idx_d);
             y_d = year_val(idx_d);
             
-            c_d = corrcoef(o_d, s_d);
-            rd = c_d(1,2);
-            
-            oz_d = (o_d - mean(o_d)) / max(std(o_d), 1e-4);
-            sz_d = (s_d - mean(s_d)) / max(std(s_d), 1e-4);
-            rmse_zd = sqrt(mean((sz_d - oz_d).^2));
-            nse_zd  = 1 - (sum((oz_d - sz_d).^2) / max(sum(oz_d.^2), 1e-4));
-            
-            % Trend rate
+            % Trend rate for this specific district
             t_d = y_d - min(y_d);
             if length(unique(t_d)) >= 2
                 po = polyfit(t_d, o_d, 1); tro = po(1);
                 ps = polyfit(t_d, s_d, 1); trs = ps(1);
+                
+                % DETREND the district time series
+                o_d_detrended = o_d - polyval(po, t_d);
+                s_d_detrended = s_d - polyval(ps, t_d);
             else
                 tro = NaN; trs = NaN;
+                o_d_detrended = o_d;
+                s_d_detrended = s_d;
             end
+            
+            % Detrended Correlation
+            c_d = corrcoef(o_d_detrended, s_d_detrended);
+            rd = c_d(1,2);
+            
+            % Detrended Z-Scores & NSE
+            oz_d = (o_d_detrended - mean(o_d_detrended)) / max(std(o_d_detrended), 1e-4);
+            sz_d = (s_d_detrended - mean(s_d_detrended)) / max(std(s_d_detrended), 1e-4);
+            rmse_zd = sqrt(mean((sz_d - oz_d).^2));
+            nse_zd  = 1 - (sum((oz_d - sz_d).^2) / max(sum(oz_d.^2), 1e-4));
             
             % Compute Apparent Sy_hat = std(GWS) / std(GWL_insitu)
             sy_hat = std(g_d) / max(std(o_d), 1e-4);
