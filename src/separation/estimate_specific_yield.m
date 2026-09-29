@@ -6,51 +6,45 @@ function sy_map = estimate_specific_yield(gws_grid, grace_grid, params)
 
     disp('  -> Estimating Spatially Distributed Specific Yield (Sy)...');
     
-    cgwb_file = fullfile(params.data_dir, 'in_situ', 'cgwb_wells.xlsx');
+    cgwb_file = 'c:\SILIKA\cgwb_data\groundwater_monitoring_data_all.csv';
     [w, h, ~] = size(gws_grid); % In main_pipeline, they use [nx, ny, nt] or [h, w, ~]. Wait, let's use size(gws_grid, 1), size(gws_grid, 2).
     nx = size(gws_grid, 1);
     ny = size(gws_grid, 2);
     sy_map = ones(nx, ny) * 0.12; % Fallback base map
     
     if ~isfile(cgwb_file)
-        warning('CGWB wells file not found at %s. Using default Sy = 0.12.', cgwb_file);
+        warning('CGWB CSV file not found at %s. Using default Sy = 0.12.', cgwb_file);
         return;
     end
     
     try
-        opts = detectImportOptions(cgwb_file, 'Sheet', 2);
+        opts = detectImportOptions(cgwb_file);
         opts.VariableNamingRule = 'preserve';
         well_data = readtable(cgwb_file, opts);
-    catch
-        try
-            well_data = readtable(cgwb_file, 'Sheet', 'Water_Level_Long', 'VariableNamingRule', 'preserve');
-        catch ME
-            warning('Failed to read CGWB Excel sheet 2: %s. Using default Sy = 0.12.', ME.message);
-            return;
-        end
+    catch ME
+        warning('Failed to read CGWB CSV file: %s. Using default Sy = 0.12.', ME.message);
+        return;
     end
     
     col_names = well_data.Properties.VariableNames;
-    lat_col  = find(strcmpi(col_names, 'Latitude'), 1);
-    lon_col  = find(strcmpi(col_names, 'Longitude'), 1);
-    year_col = find(strcmpi(col_names, 'Year'), 1);
-    date_col = find(strcmpi(col_names, 'Date'), 1);
-    wl_col   = find(strcmpi(col_names, 'WL_mbgl'), 1);
-    stn_col  = find(strcmpi(col_names, 'Station_ID'), 1);
-    dist_col = find(strcmpi(col_names, 'District'), 1);
+    lat_col  = find(strcmpi(col_names, 'latitude'), 1);
+    lon_col  = find(strcmpi(col_names, 'longitude'), 1);
+    date_col = find(strcmpi(col_names, 'date'), 1);
+    wl_col   = find(strcmpi(col_names, 'wl_mbgl'), 1);
+    dist_col = find(strcmpi(col_names, 'district'), 1);
     
     if isempty(lat_col) || isempty(lon_col) || isempty(wl_col)
-        warning('Required columns not found in CGWB sheet. Using default Sy = 0.12.');
+        warning('Required columns not found in CGWB data. Using default Sy = 0.12.');
         return;
     end
     
     lats      = well_data{:, lat_col};
     lons      = well_data{:, lon_col};
     wls       = well_data{:, wl_col};
-    years     = well_data{:, year_col};
-    dates_raw = well_data{:, date_col};
-    stn_ids   = well_data{:, stn_col};
+    dates_raw = string(well_data{:, date_col});
     districts = string(well_data{:, dist_col});
+    
+    stn_ids   = string(lats) + "_" + string(lons);
     
     bbox = params.bbox;
     valid_mask = (lats >= bbox(1) & lats <= bbox(2) & ...
@@ -60,7 +54,6 @@ function sy_map = estimate_specific_yield(gws_grid, grace_grid, params)
     lats      = lats(valid_mask);
     lons      = lons(valid_mask);
     wls       = wls(valid_mask);
-    years     = years(valid_mask);
     dates_raw = dates_raw(valid_mask);
     stn_ids   = stn_ids(valid_mask);
     districts = districts(valid_mask);
@@ -68,17 +61,29 @@ function sy_map = estimate_specific_yield(gws_grid, grace_grid, params)
     obs_decimal_years = zeros(length(wls), 1);
     for k = 1:length(wls)
         dt_str = string(dates_raw(k));
-        yr = years(k);
+        yr = NaN;
         mo = 11;
         parts = split(dt_str, '-');
-        if length(parts) >= 2
+        if length(parts) >= 3
             m_val = str2double(parts(2));
+            yr_val = str2double(parts(3));
             if ~isnan(m_val) && m_val >= 1 && m_val <= 12
                 mo = m_val;
+            end
+            if ~isnan(yr_val)
+                yr = yr_val;
             end
         end
         obs_decimal_years(k) = yr + (mo - 0.5) / 12.0;
     end
+    
+    valid_yr = ~isnan(obs_decimal_years);
+    lats = lats(valid_yr);
+    lons = lons(valid_yr);
+    wls = wls(valid_yr);
+    stn_ids = stn_ids(valid_yr);
+    districts = districts(valid_yr);
+    obs_decimal_years = obs_decimal_years(valid_yr);
     
     unique_stns = unique(stn_ids);
     wl_anomalies_m = NaN(length(wls), 1);

@@ -183,6 +183,7 @@ disp('Running Module 3: Vertical Signal Separation...');
 gws_grid = isolate_gws(downscaled_twsa, gldas_grid);
 
 % Generate spatially distributed Specific Yield (Sy) map using CGWB in-situ data
+% Sy is computed empirically per-district as the ratio of standard deviations: std(GWS) / std(GWL_insitu)
 sy_map = estimate_specific_yield(gws_grid, grace_grid, params);
 
 gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);

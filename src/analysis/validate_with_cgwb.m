@@ -25,10 +25,10 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     disp('  -> Running Standardized In-Situ Validation with CGWB Well Data...');
     
     val_results = struct();
-    cgwb_file = fullfile(params.data_dir, 'in_situ', 'cgwb_wells.xlsx');
+    cgwb_file = 'c:\SILIKA\cgwb_data\groundwater_monitoring_data_all.csv';
     
     if ~isfile(cgwb_file)
-        warning('CGWB wells file not found at %s. Skipping in-situ validation.', cgwb_file);
+        warning('CGWB CSV file not found at %s. Skipping in-situ validation.', cgwb_file);
         return;
     end
     
@@ -36,43 +36,37 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     tab_dir = fullfile(params.out_dir, 'tables');
     if ~exist(tab_dir, 'dir'), mkdir(tab_dir); end
     
-    %% 1. Ingest Sheet 2 ('Water_Level_Long')
-    disp('    - Ingesting Water_Level_Long tab from Excel...');
+    %% 1. Ingest Data
+    disp('    - Ingesting CGWB data from CSV...');
     try
-        opts = detectImportOptions(cgwb_file, 'Sheet', 2);
+        opts = detectImportOptions(cgwb_file);
         opts.VariableNamingRule = 'preserve';
         well_data = readtable(cgwb_file, opts);
-    catch
-        try
-            well_data = readtable(cgwb_file, 'Sheet', 'Water_Level_Long', 'VariableNamingRule', 'preserve');
-        catch ME
-            warning('Failed to read CGWB Excel sheet 2: %s', ME.message);
-            return;
-        end
+    catch ME
+        warning('Failed to read CGWB CSV file: %s', ME.message);
+        return;
     end
     
     % Standardize column names
     col_names = well_data.Properties.VariableNames;
-    lat_col  = find(strcmpi(col_names, 'Latitude'), 1);
-    lon_col  = find(strcmpi(col_names, 'Longitude'), 1);
-    year_col = find(strcmpi(col_names, 'Year'), 1);
-    date_col = find(strcmpi(col_names, 'Date'), 1);
-    wl_col   = find(strcmpi(col_names, 'WL_mbgl'), 1);
-    stn_col  = find(strcmpi(col_names, 'Station_ID'), 1);
-    dist_col = find(strcmpi(col_names, 'District'), 1);
+    lat_col  = find(strcmpi(col_names, 'latitude'), 1);
+    lon_col  = find(strcmpi(col_names, 'longitude'), 1);
+    date_col = find(strcmpi(col_names, 'date'), 1);
+    wl_col   = find(strcmpi(col_names, 'wl_mbgl'), 1);
+    dist_col = find(strcmpi(col_names, 'district'), 1);
     
     if isempty(lat_col) || isempty(lon_col) || isempty(wl_col)
-        warning('Required columns (Latitude, Longitude, WL_mbgl) not found in CGWB sheet.');
+        warning('Required columns (latitude, longitude, wl_mbgl) not found in CGWB data.');
         return;
     end
     
     lats      = well_data{:, lat_col};
     lons      = well_data{:, lon_col};
     wls       = well_data{:, wl_col};
-    years     = well_data{:, year_col};
-    dates_raw = well_data{:, date_col};
-    stn_ids   = well_data{:, stn_col};
+    dates_raw = string(well_data{:, date_col});
     districts = string(well_data{:, dist_col});
+    
+    stn_ids   = string(lats) + "_" + string(lons);
     
     %% 2. Filter within LGB Bounding Box & Remove Gross Physical Outliers
     bbox = params.bbox; % [lat_min, lat_max, lon_min, lon_max]
@@ -83,7 +77,6 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     lats      = lats(valid_mask);
     lons      = lons(valid_mask);
     wls       = wls(valid_mask);
-    years     = years(valid_mask);
     dates_raw = dates_raw(valid_mask);
     stn_ids   = stn_ids(valid_mask);
     districts = districts(valid_mask);
@@ -95,17 +88,30 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     obs_decimal_years = zeros(length(wls), 1);
     for k = 1:length(wls)
         dt_str = string(dates_raw(k));
-        yr = years(k);
+        yr = NaN;
         mo = 11; % Default to November (post-monsoon)
         parts = split(dt_str, '-');
-        if length(parts) >= 2
+        if length(parts) >= 3
             m_val = str2double(parts(2));
+            yr_val = str2double(parts(3));
             if ~isnan(m_val) && m_val >= 1 && m_val <= 12
                 mo = m_val;
+            end
+            if ~isnan(yr_val)
+                yr = yr_val;
             end
         end
         obs_decimal_years(k) = yr + (mo - 0.5) / 12.0;
     end
+    
+    % Remove NaN years if any
+    valid_yr = ~isnan(obs_decimal_years);
+    lats = lats(valid_yr);
+    lons = lons(valid_yr);
+    wls = wls(valid_yr);
+    stn_ids = stn_ids(valid_yr);
+    districts = districts(valid_yr);
+    obs_decimal_years = obs_decimal_years(valid_yr);
     
     %% 4. Calculate Station-wise Water Table Elevation Anomalies (in metres)
     % Convention: Invert depth-to-water (WL_mbgl).
@@ -132,8 +138,9 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     obs_year_int = floor(obs_decimal_years);
     
     %% 6. Compute Satellite Seasonal Composites per Pixel
-    % Satellite GWL is in cm -> convert to meters
+    % Satellite GWL and GWS are in cm -> convert to meters
     gwl_grid_m = gwl_grid / 100.0;
+    gws_grid_m = gws_grid / 100.0;
     
     lon_grid = grace_grid.lon(:);
     lat_grid = grace_grid.lat(:);
@@ -147,12 +154,14 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     
     nx = length(lon_grid); ny = length(lat_grid);
     sat_seasonal = NaN(nx, ny, length(unique_years), 2);
+    gws_seasonal = NaN(nx, ny, length(unique_years), 2);
     for yr_i = 1:length(unique_years)
         yr = unique_years(yr_i);
         for ss = 1:2
             t_idx = (time_year_int == yr & time_season == ss);
             if any(t_idx)
                 sat_seasonal(:,:,yr_i,ss) = mean(gwl_grid_m(:,:,t_idx), 3, 'omitnan');
+                gws_seasonal(:,:,yr_i,ss) = mean(gws_grid_m(:,:,t_idx), 3, 'omitnan');
             end
         end
     end
@@ -167,6 +176,7 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     
     obs_val = [];
     sat_val = [];
+    gws_val = [];
     dist_val = string([]);
     year_val = [];
     
@@ -188,8 +198,11 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
         sat_agg = sat_seasonal(ix, iy, yr_i, ss);
         if isnan(sat_agg), continue; end
         
+        gws_agg = gws_seasonal(ix, iy, yr_i, ss);
+        
         obs_val(end+1, 1)  = obs_agg;
         sat_val(end+1, 1)  = sat_agg;
+        gws_val(end+1, 1)  = gws_agg;
         dist_val(end+1, 1) = districts(find(mask, 1));
         year_val(end+1, 1) = yr;
     end
@@ -266,6 +279,9 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     val_results.districts = dist_val;
     val_results.years = year_val;
     
+    global_sy_hat = std(gws_val) / max(std(obs_val), 1e-4);
+    val_results.apparent_Sy = max(0.01, min(0.25, global_sy_hat));
+    
     %% 9. District-wise Metric Breakdown & Apparent Sy Derivation
     unique_dist = unique(dist_val);
     d_names = {};
@@ -276,6 +292,7 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
     d_nse_z = [];
     d_trend_obs = [];
     d_trend_sat = [];
+    d_sy_hat = [];
     
     for d = 1:length(unique_dist)
         dn = unique_dist(d);
@@ -284,6 +301,7 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
         if nd >= 5
             o_d = obs_val(idx_d);
             s_d = sat_val(idx_d);
+            g_d = gws_val(idx_d);
             y_d = year_val(idx_d);
             
             c_d = corrcoef(o_d, s_d);
@@ -303,6 +321,10 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
                 tro = NaN; trs = NaN;
             end
             
+            % Compute Apparent Sy_hat = std(GWS) / std(GWL_insitu)
+            sy_hat = std(g_d) / max(std(o_d), 1e-4);
+            sy_hat = max(0.01, min(0.25, sy_hat)); % Bound Sy between 0.01 and 0.25
+            
             d_names{end+1, 1}   = char(dn);
             d_n(end+1, 1)       = nd;
             d_r(end+1, 1)       = rd;
@@ -311,12 +333,13 @@ function [val_results] = validate_with_cgwb(gwl_grid, grace_grid, params, gws_gr
             d_nse_z(end+1, 1)   = nse_zd;
             d_trend_obs(end+1, 1)= tro;
             d_trend_sat(end+1, 1)= trs;
+            d_sy_hat(end+1, 1)  = sy_hat;
         end
     end
     
-    district_table = table(d_names, d_n, d_r, d_r2, d_rmse_z, d_nse_z, d_trend_obs, d_trend_sat, ...
+    district_table = table(d_names, d_n, d_r, d_r2, d_rmse_z, d_nse_z, d_trend_obs, d_trend_sat, d_sy_hat, ...
         'VariableNames', {'District', 'N_Observations', 'Pearson_R', 'R2', 'Standardized_RMSE_Z', ...
-                          'Standardized_NSE', 'InSitu_Trend_m_yr', 'Sat_Trend_m_yr'});
+                          'Standardized_NSE', 'InSitu_Trend_m_yr', 'Sat_Trend_m_yr', 'Apparent_Sy_hat'});
                       
     val_results.district_table = district_table;
     
