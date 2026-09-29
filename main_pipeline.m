@@ -188,6 +188,15 @@ sy_map = estimate_specific_yield(gws_grid, grace_grid, params);
 
 gwl_grid = convert_gws_to_gwl(gws_grid, sy_map);
 
+% Apply geographic masking to isolate the southern West Bengal depletion zone
+shapefile_path = 'c:\SILIKA\GW_Funnel\code\data\raw\West Bengal\District_shape_West_Bengal.shp';
+if exist(shapefile_path, 'file')
+    disp('Applying geographic mask for southern West Bengal districts...');
+    gwl_grid = apply_shapefile_mask(gwl_grid, grace_grid.lon, grace_grid.lat, shapefile_path, 24.5);
+    gws_grid = apply_shapefile_mask(gws_grid, grace_grid.lon, grace_grid.lat, shapefile_path, 24.5);
+    downscaled_twsa = apply_shapefile_mask(downscaled_twsa, grace_grid.lon, grace_grid.lat, shapefile_path, 24.5);
+end
+
 %% 5. Module 4: Hydrodynamic & Causal Modeling
 disp('Running Module 4: Hydro-Causal Analysis & Funnel Modeling...');
 
